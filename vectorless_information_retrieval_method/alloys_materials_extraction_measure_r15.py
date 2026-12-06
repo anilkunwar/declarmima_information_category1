@@ -43,6 +43,11 @@ plt.rcParams.update({
     'xtick.color': '#2C3E50',
     'ytick.color': '#2C3E50',
     'figure.max_open_warning': 0,
+    # Disable mathtext parsing globally so stray '$', braces, or unknown
+    # symbols in material names / DOIs / titles never reach the mathtext
+    # parser. Prevents ValueError inside tight_layout() when computing
+    # tick-label bboxes. All labels here are plain text.
+    'text.parse_math': False,
 })
 
 plt.switch_backend('Agg')

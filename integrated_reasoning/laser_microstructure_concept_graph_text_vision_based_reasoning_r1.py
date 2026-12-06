@@ -12662,6 +12662,14 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
         "🟡 [Ollama] qwen3:32b (20 GB)":
             {"backend": "ollama", "tag": "qwen3:32b", "size_gb": 20.0},
 
+        # ---- Ollama: Mistral family (NEW — integrated per user request) ----
+        "🟢 [Ollama] ministral-3:8b (6.0 GB)":
+            {"backend": "ollama", "tag": "ministral-3:8b", "size_gb": 6.0},
+        "🟡 [Ollama] ministral-3:14b (9.1 GB)":
+            {"backend": "ollama", "tag": "ministral-3:14b", "size_gb": 9.1},
+        "🟡 [Ollama] mistral-small3.2:latest (15 GB)":
+            {"backend": "ollama", "tag": "mistral-small3.2:latest", "size_gb": 15.0},
+
         # ---- HuggingFace direct-load (existing) ----
         "🔵 [HF] DistilGPT-2 (82M, fastest)":
             {"backend": "hf", "tag": "distilgpt2", "size_gb": 0.3},

@@ -1,1 +1,7 @@
+# Integrated Reasoning - Ground Truth (Abstract) + Specific Knowledge + Images used for Reasonable Explanation of User Query
 
+Csv to Json Conversion
+
+[![meaningtowords](https://img.shields.io/badge/lasermucsvtojson-v1.0-orange)](https://lasermu-metadata-csvtojson1.streamlit.app/) ( direct 1-to-1 row CSV to JSON conversion)
+
+[![meaningtowords](https://img.shields.io/badge/lasermucsvtojson-v2.0-orange)](https://lasermu-metadata-csvtojson2.streamlit.app/) (   An advanced, schema-aware version of the CSV to JSON converter, actively structures the bibliographic data for Knowledge Graph ingestion (e.g., Neo4j, NetworkX, or LangChain). It parses semicolon-separated authors into lists, converts years/citations to integers, and wraps everything in a standard node_type and properties schema, making it immediately ready for graph database imports.)

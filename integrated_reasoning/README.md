@@ -5,3 +5,8 @@ Csv to Json Conversion
 [![meaningtowords](https://img.shields.io/badge/lasermucsvtojson-v1.0-orange)](https://lasermu-metadata-csvtojson1.streamlit.app/) ( direct 1-to-1 row CSV to JSON conversion)
 
 [![meaningtowords](https://img.shields.io/badge/lasermucsvtojson-v2.0-orange)](https://lasermu-metadata-csvtojson2.streamlit.app/) (   An advanced, schema-aware version of the CSV to JSON converter, actively structures the bibliographic data for Knowledge Graph ingestion (e.g., Neo4j, NetworkX, or LangChain). It parses semicolon-separated authors into lists, converts years/citations to integers, and wraps everything in a standard node_type and properties schema, making it immediately ready for graph database imports.)
+
+Integrated Reasoning
+
+[![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v1.0-green)](https://laser-microstructure-concept-graph-text-vision-based-reasoning1.streamlit.app/) (json files - gt, specific knowledge and text-image based query)
+

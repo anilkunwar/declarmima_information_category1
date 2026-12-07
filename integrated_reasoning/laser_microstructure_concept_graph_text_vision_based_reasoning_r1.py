@@ -6,14 +6,14 @@ Laser-Microstructure Interaction in Multicomponent Alloys Concept Graph v6.3 + Q
 Multi-level reasoning concept graph for laser-microstructure interaction in multicomponent alloys,
 with the Query Distillation & Weighted Allocation (QDWA) strategy fully integrated and the
 specific physics of the six numerical models (A-F) layered on top of the JSON ground-truth.
-Focus: Structural geometry, phase properties, electrochemical kinetics, mechanical constraints,
-       and numerical-model physics (Models A-F: 3 geometries × 2 S/L ratios).
+Focus: Laser beam geometry, thermophysical properties, melt pool dynamics, defect formation,
+       and computational-model physics (Models A-F: Gaussian/Flat-Top/Ring beams on Al-Si-Mg/Sn-Ag-Cu/HEA, solid & powder states).
 
 v6.3 patch notes
 ----------------
 * NEW: `NUMERICAL_MODELS_PHYSICS` hardcoded dict encoding the canonical physics
   of the 6 manuscript models (A-F) across all 5 categories:
-  geometry, growth, mechanical, electrochemical, phase-field.
+  laser beam geometry, thermophysical, melt pool dynamics, defect formation, computational models.
 * NEW: Sidebar uploader for an additional `model_physics_overrides.json` that
   extends or overrides the hardcoded defaults at runtime (hybrid source).
 * NEW: Models A-F added to `DomainOntology` as `ConceptType.MODEL` nodes with
@@ -1908,20 +1908,45 @@ class AdvancedConceptResolver:
         self, text: str, context: str
     ) -> Optional[str]:
         context_lower = context.lower()
-        if 'eta' in text:
-            if 'overpotential' in context_lower or 'electrochem' in context_lower:
-                return 'overpotential'
-            return 'order_parameter_eta'
-        if 'phi' in text:
-            return 'order_parameter_phi'
-        if 'modulus' in text or "young" in text:
-            return 'youngs_modulus'
-        if 'llzo' in text or 'garnet' in text:
-            return 'llzo_solid_electrolyte'
-        if 'lipf6' in text or 'carbonate' in text:
-            return 'lipf6_liquid_electrolyte'
-        if 's/l' in text or 'solid-liquid ratio' in text:
-            return 'solid_liquid_ratio'
+        # Laser beam profile disambiguation
+        if 'gaussian' in text or 'flat-top' in text or 'flat top' in text:
+            return 'laser_beam_profile'
+        if 'ring' in text and 'beam' in context_lower:
+            return 'laser_beam_profile'
+        if 'bessel' in text and 'beam' in context_lower:
+            return 'laser_beam_profile'
+        # Melt pool disambiguation
+        if 'melt' in text and 'pool' in text:
+            return 'melt_pool'
+        if 'marangoni' in text:
+            return 'marangoni_convection'
+        # Phase field disambiguation
+        if 'order' in text and 'parameter' in text:
+            return 'phase_field_order_parameter'
+        if 'phase' in text and 'field' in text:
+            return 'phase_field_method'
+        # IMC disambiguation
+        if 'imc' in text or 'intermetallic' in text:
+            return 'intermetallic_compounds'
+        if 'cu6sn5' in text or 'ti3au' in text:
+            return 'intermetallic_compounds'
+        # Defect disambiguation
+        if 'spatter' in text:
+            return 'spatter_formation'
+        if 'porosity' in text or 'pore' in text:
+            return 'porosity_formation'
+        # Material disambiguation
+        if 'hea' in text or 'high entropy' in text:
+            return 'high_entropy_alloy'
+        if 'al-si-mg' in text or 'al based' in text:
+            return 'multicomponent_alloy'
+        if 'sn-ag-cu' in text or 'sn based' in text:
+            return 'multicomponent_alloy'
+        # Thermal disambiguation
+        if 'irradiance' in text or 'kw/cm2' in context_lower:
+            return 'laser_irradiance'
+        if 'scan' in text and 'speed' in text:
+            return 'scan_speed'
         return None
 
 
@@ -1956,36 +1981,80 @@ class EnhancedConceptExtractor:
 
     def _build_extraction_patterns(self) -> None:
         self.microstructure_patterns = [
-            r'\bmicrostructure\s+(?:length|area|growth|tip|propagation)\b',
-            r'\b(?:s/?l\s+ratio|solid[\s-]?liquid\s+ratio|phase\s+fraction|volume\s+fraction)\b',
-            r'\b(?:horizontal\s+layer|vertical\s+stripe|random\s+inclusion)\w*\b',
-            r'\bspatial\s+configuration\b',
-            r'\border\s+parameter\s+(?:eta|phi)\b',
-            r'\b(?:young|poisson)\w*\s+(?:modulus|ratio)\b',
-            r'\beigenstrain\b',
-            r'\bionic\s+(?:conductivity|concentration)\b',
-            r'\bgradient\s+energy\s+coefficient\b',
-            r'\b(?:chemical|mechanical)\s+free\s+energy\b',
-            r'\belastic\s+strain\s+energy\b',
-            r'\bbutler[\s-]?volmer\b',
-            r'\boverpotential\b',
-            r'\bnucleation\s+perturbation\b',
-            r'\bvon\s+mises\s+stress\b',
-            r'\bmechanical\s+suppression\b',
-            r'\bgeometric\s+confinement\b',
-            r'\bsolid[\s-]?liquid\s+interface\b',
-            r'\b(?:llzo|lipf6)\b',
-            r'\b(?:lithium\s+metal|liquid\s+electrolyte|solid\s+(?:electrolyte|partition))\b',
-            r'\b(?:phase[\s-]?field|finite\s+element|fea)\b',
-            r'\b(?:dead\s+lithium|cycle\s+life)\b',
-            r'\bmultiphysics\s+coupling\b',
-            r'\bthermodynamic\s+equilibrium\b',
+            # Laser beam & geometry
+            r'\b(?:gaussian|flat[\s-]?top|ring|bessel)\s+beam\b',
+            r'\blaser[\s-]?(?:beam\s+)?profile\b',
+            r'\birradiance\b',
+            r'\bscan[\s-]?speed\b',
+            r'\blaser[\s-]?power\b',
+            r'\bbeam[\s-]?radius\b',
+            # Melt pool dynamics
+            r'\bmelt[\s-]?pool\b',
+            r'\bmarangoni[\s-]?convection\b',
+            r'\bkeyhole\b',
+            r'\bthermal[\s-]?(?:gradient|distribution|field)\b',
+            r'\bheat[\s-]?(?:and\s+)?mass\s+transfer\b',
+            # Phase field & microstructure
+            r'\border[\s-]?parameter\b',
+            r'\bphase[\s-]?field\b',
+            r'\bmicrostructure[\s-]?evolution\b',
+            r'\bgrain[\s-]?(?:growth|refinement|morphology)\b',
+            r'\bphase[\s-]?transformation\b',
+            r'\bsolidification\b',
+            # Materials
+            r'\bmulticomponent\s+alloy\b',
+            r'\bhigh[\s-]?entropy\s+alloy\b',
+            r'\bHEA\b',
+            r'\bAl[\s-]?(?:Si\s+)?Mg\b',
+            r'\bSn[\s-]?Ag[\s-]?Cu\b',
+            r'\bintermetallic\s+compound\b',
+            r'\bIMC\b',
+            r'\bCu6Sn5\b',
+            r'\bTi3Au\b',
+            r'\bTi2AlC\b',
+            # Thermophysical properties
+            r'\bthermal[\s-]?conductivity\b',
+            r'\babsorptivit(?:y|ance)\b',
+            r'\breflectivit(?:y|ance)\b',
+            r'\bgibbs[\s-]?free[\s-]?energy\b',
+            r'\binterfacial[\s-]?energy\b',
+            r'\bsurface[\s-]?tension\b',
+            r'\bspecific[\s-]?heat\b',
+            r'\blatent[\s-]?heat\b',
+            # Defects
+            r'\bspatter\b',
+            r'\bporosity\b',
+            r'\bpore\s+formation\b',
+            r'\black[\s-]?of[\s-]?fusion\b',
+            r'\bresidual[\s-]?stress\b',
+            r'\bcrack(?:ing)?\b',
+            r'\bdefect[\s-]?evolution\b',
+            # AM processes
+            r'\bselective\s+laser\s+melting\b',
+            r'\bSLM\b',
+            r'\blaser\s+powder\s+bed\s+fusion\b',
+            r'\bLPBF\b',
+            r'\blaser[\s-]?directed\s+energy\s+deposition\b',
+            r'\bLDED\b',
+            r'\blaser\s+cladding\b',
+            r'\badditive\s+manufacturing\b',
+            r'\b3D\s+printing\b',
+            # Powder bed
+            r'\bpowder[\s-]?bed\b',
+            r'\bparticle[\s-]?size\s+distribution\b',
+            r'\bpacking[\s-]?density\b',
+            # Computational methods
+            r'\b(?:phase[\s-]?field|finite\s+element|fea|multiphysics)\b',
+            r'\bdigital[\s-]?twin\b',
+            r'\bphysics[\s-]?informed\b',
+            r'\bmachine\s+learning\b',
+            r'\bmolecular\s+dynamics\b',
         ]
         self.compiled_patterns = [
             re.compile(p, re.IGNORECASE) for p in self.microstructure_patterns
         ]
         self.cause_effect_patterns = [
-            r'\b(increase|decrease|enhance|reduce)\w*\s+(?:in|of)\s+([\w\s-]+?)\s+(?:lead[s]?|result[s]?|cause[s]?)\s+(?:to|in)?\s+([\w\s-]+?)\b',
+            r'\b(increase|decrease|enhance|reduce|suppress|promote|mitigate)\w*\s+(?:in|of)?\s*([\w\s-]+?)\s+(?:lead[s]?|result[s]?|cause[s]?|drive[s]?|influence[s]?)\s+(?:to|in|on)?\s+([\w\s-]+?)\b',
         ]
         self.compiled_cause_patterns = [
             re.compile(p, re.IGNORECASE) for p in self.cause_effect_patterns
@@ -5337,11 +5406,11 @@ def render_reasoning_dashboard(
         st.info("No direct inference chains found. Build graph with more concepts.")
     st.subheader("📚 Synonym Resolution Examples")
     synonym_examples = [
-        ("modulus", "youngs_modulus"),
-        ("vm stress", "von_mises_stress"),
-        ("s/l ratio", "solid_liquid_ratio"),
-        ("llzo", "llzo_solid_electrolyte"),
-        ("phi", "order_parameter_phi"),
+        ("gaussian beam", "laser_beam_profile"),
+        ("melt pool", "melt_pool"),
+        ("marangoni", "marangoni_convection"),
+        ("imc", "intermetallic_compounds"),
+        ("hea", "high_entropy_alloy"),
     ]
     syn_data: List[Dict[str, Any]] = []
     for original, expected in synonym_examples:
@@ -5594,7 +5663,7 @@ def render_microtransformer_kg_rag_tab(analysis_data: Dict, ontology: DomainOnto
 
     quick_query = st.text_input(
         "Or type a natural‑language question:",
-        value=st.session_state.get('synced_query', "How does the solid-liquid ratio in random inclusion geometry affect microstructure length and von Mises stress?"),
+        value=st.session_state.get('synced_query', "How does a Gaussian beam profile affect melt pool depth compared to a Flat-Top beam?"),
         key="mt_quick_query",
         placeholder="e.g., How does a Gaussian beam profile affect melt pool depth?",
     )
@@ -8286,10 +8355,10 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
 
         system_prompt = (
             "You are an expert in laser-microstructure interaction in multicomponent alloys "
-            "(phase-field modeling of multicomponent alloys with solid "
-            "partitions). You are analyzing figures from a manuscript showing "
-            "6 numerical models (A-F) with different solid-liquid ratios and "
-            "geometries.\n\n"
+            "(additive manufacturing, melt pool dynamics, and phase-field modeling). "
+            "You are analyzing figures from a manuscript showing 6 numerical models (A-F) "
+            "with different laser beam profiles (Gaussian, Flat-Top, Ring, Bessel), "
+            "material systems (Al-Si-Mg, Sn-Ag-Cu, HEA), and states (Solid, Powder).\n\n"
             "OUTPUT RULES — READ FIRST:\n"
             "- Your ENTIRE reply MUST be a single JSON object. No prose, no "
             "markdown fences, no commentary before or after the JSON.\n"
@@ -8466,13 +8535,10 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
 def _parse_vlm_model_descriptions(
     model_descriptions: Dict[str, str]
 ) -> Dict[str, Dict[str, Any]]:
-    """Parse VLM free-text model descriptions into structured physics fields.
-
-    Extracts quantitative values (S/L ratio, stress, length, area, branch
-    count) and qualitative observations (geometry type, suppression level)
-    using regex on the VLM's natural-language output.  Unknown values
-    stay ``None`` and are skipped during merge, so a partial VLM observation
-    (e.g. only geometry recognised) does not corrupt the hardcoded physics.
+    """Parse VLM free-text model descriptions into structured laser physics fields.
+    Extracts quantitative values (melt pool depth, IMC thickness, irradiance)
+    and qualitative observations (beam profile, material system, defect risk)
+    using regex on the VLM's natural-language output.
     """
     parsed: Dict[str, Dict[str, Any]] = {}
     for model_name, desc in model_descriptions.items():
@@ -8481,83 +8547,60 @@ def _parse_vlm_model_descriptions(
 
         obs: Dict[str, Any] = {
             "vlm_description": desc,
-            "vlm_geometry": None,
-            "vlm_sl_ratio": None,
-            "vlm_stress_mpa": None,
-            "vlm_length_pct": None,
-            "vlm_area_pct": None,
-            "vlm_branch_count": None,
-            "vlm_suppression_level": None,
+            "vlm_beam_profile": None,
+            "vlm_material_system": None,
+            "vlm_state": None,
+            "vlm_melt_pool_depth_nm": None,
+            "vlm_imc_thickness_nm": None,
+            "vlm_spatter_risk": None,
+            "vlm_porosity_risk": None,
         }
 
         desc_lower = desc.lower()
 
-        # Geometry type ----------------------------------------------------
-        if "boundary" in desc_lower:
-            obs["vlm_geometry"] = "boundary_layer"
-        elif "alternating" in desc_lower or "layer" in desc_lower:
-            obs["vlm_geometry"] = "alternating_layers"
-        elif "central" in desc_lower:
-            obs["vlm_geometry"] = "central_layer"
-
-        # S/L ratio (e.g. "S/L=4:1", "4:1 ratio") -------------------------
-        sl_match = re.search(r"s/?l\s*[=:]\s*(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)", desc_lower)
-        if sl_match:
-            try:
-                denom = float(sl_match.group(2))
-                if denom != 0:
-                    obs["vlm_sl_ratio"] = float(sl_match.group(1)) / denom
-            except (ValueError, ZeroDivisionError):
-                pass
-
-        # Stress (MPa or GPa → MPa) ---------------------------------------
-        stress_mpa = re.search(r"(\d+(?:\.\d+)?)\s*mpa", desc_lower)
-        stress_gpa = re.search(r"(\d+(?:\.\d+)?)\s*gpa", desc_lower)
-        if stress_mpa:
-            obs["vlm_stress_mpa"] = float(stress_mpa.group(1))
-        elif stress_gpa:
-            obs["vlm_stress_mpa"] = float(stress_gpa.group(1)) * 1000.0
-
-        # Length percentage -----------------------------------------------
-        # v6.3.7: handle both word orders ("88% length" and "length 88%")
-        len_match = re.search(
-            r"(\d+(?:\.\d+)?)\s*%\s*(?:length|penetration|gap)",
-            desc_lower,
-        )
-        if not len_match:
-            len_match = re.search(
-                r"(?:length|penetration|gap)\s*(\d+(?:\.\d+)?)\s*%",
-                desc_lower,
-            )
-        if len_match:
-            obs["vlm_length_pct"] = float(len_match.group(1))
-
-        # Area percentage --------------------------------------------------
-        # v6.3.7: handle both word orders ("8.8% area" and "area 8.8%")
-        area_match = re.search(
-            r"(\d+(?:\.\d+)?)\s*%\s*(?:area|fraction)",
-            desc_lower,
-        )
-        if not area_match:
-            area_match = re.search(
-                r"(?:area|fraction)\s*(\d+(?:\.\d+)?)\s*%",
-                desc_lower,
-            )
-        if area_match:
-            obs["vlm_area_pct"] = float(area_match.group(1))
-
-        # Branch count -----------------------------------------------------
-        branch_match = re.search(r"(\d+)\s*(?:side\s+)?branch", desc_lower)
-        if branch_match:
-            obs["vlm_branch_count"] = int(branch_match.group(1))
-
-        # Suppression level (qualitative) --------------------------------
-        if "suppressed" in desc_lower or "few branches" in desc_lower:
-            obs["vlm_suppression_level"] = "High"
-        elif "numerous" in desc_lower or "many branches" in desc_lower:
-            obs["vlm_suppression_level"] = "Low"
-        elif "moderate" in desc_lower or "some branches" in desc_lower:
-            obs["vlm_suppression_level"] = "Medium"
+        # Beam profile
+        if "gaussian" in desc_lower:
+            obs["vlm_beam_profile"] = "Gaussian"
+        elif "flat-top" in desc_lower or "flat top" in desc_lower:
+            obs["vlm_beam_profile"] = "Flat-Top"
+        elif "ring" in desc_lower:
+            obs["vlm_beam_profile"] = "Ring"
+        elif "bessel" in desc_lower:
+            obs["vlm_beam_profile"] = "Bessel"
+        # Material system
+        if "al-si-mg" in desc_lower or "al si mg" in desc_lower:
+            obs["vlm_material_system"] = "Al-Si-Mg"
+        elif "sn-ag-cu" in desc_lower or "sn ag cu" in desc_lower:
+            obs["vlm_material_system"] = "Sn-Ag-Cu"
+        elif "hea" in desc_lower or "high entropy" in desc_lower:
+            obs["vlm_material_system"] = "High Entropy Alloy"
+        # State
+        if "powder" in desc_lower and ("bed" in desc_lower or "slm" in desc_lower):
+            obs["vlm_state"] = "Powder"
+        elif "solid" in desc_lower and "substrate" in desc_lower:
+            obs["vlm_state"] = "Solid"
+        # Melt pool depth (nm)
+        depth_match = re.search(r"(?:melt[\s-]?pool\s+)?depth[:\s=]+(\d+(?:\.\d+)?)\s*(?:nm|nanometer)", desc_lower)
+        if depth_match:
+            obs["vlm_melt_pool_depth_nm"] = float(depth_match.group(1))
+        # IMC thickness (nm)
+        imc_match = re.search(r"(?:imc|intermetallic)[\s\w]*thickness[:\s=]+(\d+(?:\.\d+)?)\s*(?:nm|nanometer)", desc_lower)
+        if imc_match:
+            obs["vlm_imc_thickness_nm"] = float(imc_match.group(1))
+        # Spatter risk
+        if "high spatter" in desc_lower or "spatter risk: high" in desc_lower:
+            obs["vlm_spatter_risk"] = "High"
+        elif "medium spatter" in desc_lower or "spatter risk: medium" in desc_lower:
+            obs["vlm_spatter_risk"] = "Medium"
+        elif "low spatter" in desc_lower or "no spatter" in desc_lower or "spatter risk: low" in desc_lower:
+            obs["vlm_spatter_risk"] = "Low"
+        # Porosity risk
+        if "high porosity" in desc_lower or "porosity risk: high" in desc_lower:
+            obs["vlm_porosity_risk"] = "High"
+        elif "medium porosity" in desc_lower or "porosity risk: medium" in desc_lower:
+            obs["vlm_porosity_risk"] = "Medium"
+        elif "low porosity" in desc_lower or "dense" in desc_lower or "porosity risk: low" in desc_lower:
+            obs["vlm_porosity_risk"] = "Low"
 
         parsed[model_name] = obs
 
@@ -8866,12 +8909,14 @@ def build_figure_manifest(
         p = model_physics.get(matched, {})
         beam = p.get("beam_profile", "?")
         mat = p.get("material_system", "?")
+        state = p.get("state", "?")
+        depth = p.get("melt_pool_depth_nm", "?")
         # Truncate the caption so the manifest line stays readable.
         cap_preview = (cap or "")[:120]
         lines.append(
             f"  Figure {display_i}: file={Path(fp).name if fp else '?'} | "
-            f"assumed={matched} | hint: beam={beam}, material={mat} | "
-            f"caption={cap_preview}"
+            f"assumed={matched} | hint: beam={beam}, material={mat}, state={state}, "
+            f"melt_pool_depth={depth}nm | caption={cap_preview}"
         )
     return "\n".join(lines)
 
@@ -9459,9 +9504,9 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
         # the model cannot spend tokens on it.
         concept_system = (
             "You are an expert in laser-microstructure interaction in multicomponent alloys "
-            "(phase-field modeling of multicomponent alloys with solid "
-            "partitions). You are analyzing figures from a manuscript showing "
-            "6 numerical models (A-F).\n\n"
+            "(additive manufacturing, melt pool dynamics, phase-field modeling). "
+            "You are analyzing figures from a manuscript showing 6 numerical models (A-F) "
+            "representing different laser beam profiles and material systems.\n\n"
             "TASK: Enumerate the physics concepts visible in the figures and "
             "user query. Do NOT describe individual panels — a separate pass "
             "handles that.\n\n"
@@ -9494,10 +9539,10 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
         model_system = (
             "You are an expert in laser-microstructure interaction in multicomponent alloys. "
             "You are analyzing COMPOSITE FIGURES — each image may contain "
-            "multiple microstructure-evolution panels arranged in a grid (e.g. panels "
-            "labeled (i), (ii), (iii) side-by-side). The manuscript studies 6 "
-            "numerical models (A-F) with different solid-liquid ratios and "
-            "geometries.\n\n"
+            "multiple microstructure-evolution panels arranged in a grid. "
+            "The manuscript studies 6 numerical models (A-F) with different "
+            "laser beam profiles (Gaussian, Flat-Top, Ring), material systems "
+            "(Al-Si-Mg, Sn-Ag-Cu, HEA), and states (Solid substrate, Powder bed).\n\n"
             "TASK: For each of Model A through Model F, write a VERY BRIEF "
             "description (MAX 15 WORDS each). Do NOT enumerate concepts — a "
             "separate pass handles that.\n\n"
@@ -9513,11 +9558,11 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
             "to which model.\n"
             '- If a panel is completely unreadable, set "free_text" to '
             "\"not_visible\" — NEVER omit the model key.\n"
-            "- Mention geometry (e.g. boundary layer, alternating layers, "
-            "central layer), S/L ratio, and stress if visible.\n"
-            '- Example output: {"Model A": {"free_text": "Boundary layer, '
-            'S/L=4:1, high stress at interface"}, "Model B": {"free_text": '
-            '"Alternating layers, S/L=2:3, numerous branches"}, ...}\n\n'
+            "- Mention beam profile (e.g. Gaussian, Flat-Top, Ring), material "
+            "system (Al-Si-Mg, Sn-Ag-Cu, HEA), and state if visible.\n"
+            '- Example output: {"Model A": {"free_text": "Gaussian beam on '
+            'Al-Si-Mg, solid, 180 nm melt pool"}, "Model B": {"free_text": '
+            '"Flat-Top beam on Al-Si-Mg, solid, 158 nm melt pool"}, ...}\n\n'
             f"FIGURE MANIFEST (AUTHORITATIVE — trust this over visual "
             f"guessing; you are seeing {n_figs} figure(s) in this order):\n"
             f"{manifest}"
@@ -9860,22 +9905,24 @@ def render_model_abstract_association(
 # ============================================================================
 def build_physics_csv_dataframe(all_physics: Dict[str, Dict[str, Any]]) -> pd.DataFrame:
     """Build a DataFrame from the physics dict suitable for physics.csv export.
-
     Columns: Model, Beam Profile, Material System, State, Irradiance (kW/cm2),
     Scan Speed (nm/ms), Melt Pool Depth (nm), IMC Thickness (nm),
-    Spatter Risk, Porosity Risk.
+    Spatter Risk, Porosity Risk, Defect Risk Level.
     """
-    def _supp(bc, supp, sf):
-        if supp and bc <= 2 and sf >= 0.60: return "High"
-        elif not supp and bc >= 5: return "Low"
-        else: return "Medium"
-    def _sl_str(r):
-        for k, l in [(4.0,"4:1"),(0.667,"2:3"),(1.5,"3:2"),(0.25,"1:4")]:
-            if abs(r - k) < 0.01: return l
-        return f"{r:.3f}:1" if r > 0 else "?:1"
     rows = []
     for name in NUMERICAL_MODEL_NAMES:
         p = all_physics.get(name, {})
+        # Derive defect risk level from spatter + porosity
+        risk_rank = {"high": 2, "medium": 1, "low": 0}
+        spatter = risk_rank.get(str(p.get("spatter_risk", "Low")).lower(), 0)
+        porosity = risk_rank.get(str(p.get("porosity_risk", "Low")).lower(), 0)
+        score = spatter + porosity
+        if score >= 3:
+            risk_level = "High"
+        elif score <= 1:
+            risk_level = "Low"
+        else:
+            risk_level = "Medium"
         rows.append({
             "Model": name,
             "Beam Profile": p.get("beam_profile", "?"),
@@ -9887,6 +9934,7 @@ def build_physics_csv_dataframe(all_physics: Dict[str, Dict[str, Any]]) -> pd.Da
             "IMC Thickness (nm)": float(p.get("imc_thickness_nm", 0)),
             "Spatter Risk": p.get("spatter_risk", "?"),
             "Porosity Risk": p.get("porosity_risk", "?"),
+            "Defect Risk Level": risk_level,
         })
     return pd.DataFrame(rows)
 
@@ -10500,7 +10548,8 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
         "Canonical physics for the 6 manuscript models, layered on top of the "
         "JSON ground-truth. Hardcoded values come from `NUMERICAL_MODELS_PHYSICS`; "
         "the sidebar uploader (`model_physics_overrides.json`) overrides them "
-        "at runtime. S/L ratios: A=4:1, B=2:3, C=4:1, D=3:2, E=1:4, F=2:3."
+        "at runtime. Models span Gaussian/Flat-Top/Ring beams on Al-Si-Mg, Sn-Ag-Cu, "
+        "and HEA systems in solid and powder-bed states."
     )
 
     # --- v6.3.7/9: VLM-enrichment toggle -----------------------------------
@@ -11211,10 +11260,10 @@ def physics_similarity_gower(
         Dnum /= Xnum.shape[1]
 
     # Categorical distance: 0 if same, 1 if different (mean over 2 cats)
-    geom_vals = [model_physics[m]["geometry"] for m in names]
-    sb_vals = [_derive_defect_risk_level(model_physics[m]) for m in names]
+    beam_vals = [model_physics[m].get("beam_profile", "") for m in names]
+    risk_vals = [_derive_defect_risk_level(model_physics[m]) for m in names]
     Dcat = np.zeros((n, n))
-    for vals in (geom_vals, sb_vals):
+    for vals in (beam_vals, risk_vals):
         for i in range(n):
             for k in range(n):
                 if vals[i] != vals[k]:
@@ -11368,9 +11417,9 @@ class NumericalModelMoEAnalyzer:
             lines.append("")
         return "\n".join(lines)
 
-    def analyze_solid_liquid_ratio_effects(self, models_data: Dict) -> str:
-        """Generate a physics-grounded answer about S/L ratio effects on
-        microstructure length and VM stress using the 30B MoE model."""
+    def analyze_laser_process_effects(self, models_data: Dict) -> str:
+        """Generate a physics-grounded answer about laser beam profile and material
+        system effects on melt pool depth, IMC thickness, and defect risk."""
         if not self.is_available():
             return self._generate_fallback_answer(models_data)
 
@@ -11499,7 +11548,7 @@ Provide a structured answer with:
 def _build_physics_qa_prompt(data_summary: str, query: str) -> str:
     """Builds the system/user prompt for the Physics Q&A tab."""
     return f"""You are an expert in phase-field modeling of laser-microstructure interaction in multicomponent alloys.
-Given the numerical simulation data for 6 models with different solid-liquid ratios and geometries:
+Given the numerical simulation data for 6 models with different laser beam profiles, material systems, and states:
 
 {data_summary}
 
@@ -11583,8 +11632,8 @@ def render_numerical_model_physics_qa(theme: Optional[Dict[str, Any]] = None) ->
 
     # --- 2. Query Input ---
     default_query = (
-        "How does the solid-liquid ratio in models A, B, C, D, E and F "
-        "affect microstructure length and von Mises stress?"
+        "How do the laser beam profile and material system in models A, B, C, D, E and F "
+        "affect melt pool depth, IMC thickness, and defect risk?"
     )
     query = st.text_area(
         "Enter your physics query:",
@@ -12899,7 +12948,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
 
     query = st.sidebar.text_area(
         "Your question about laser-microstructure interaction in multicomponent alloys:",
-        value=st.session_state.get('synced_query', "How does the solid-liquid ratio in random inclusion geometry affect microstructure length and von Mises stress?"),
+        value=st.session_state.get('synced_query', "How does a Gaussian beam profile affect melt pool depth compared to a Flat-Top beam?"),
         height=100, key="llm_query_input",
         placeholder="e.g., How does a Gaussian beam profile affect melt pool depth?"
     )
@@ -13208,7 +13257,7 @@ def render_llm_qa_tab(analysis_data: Dict, ontology: Any):
 
     col1, col2 = st.columns([3, 1])
     with col1:
-        query = st.text_input("Enter your research question:", placeholder="e.g., How does the solid-liquid ratio in random inclusion geometry affect microstructure length and von Mises stress?")
+        query = st.text_input("Enter your research question:", placeholder="e.g., How does a Gaussian beam profile affect melt pool depth and spatter risk?")
     with col2:
         mode = st.selectbox("Engine", ["auto", "openai", "local", "fallback"], index=0)
 
@@ -14300,7 +14349,7 @@ def main() -> None:
 
             qdwa_query = st.text_input(
                 "QDWA Query",
-                value=st.session_state.get('synced_query', "How does the solid-liquid ratio in random inclusion geometry affect microstructure length and von Mises stress?"),
+                value=st.session_state.get('synced_query', "How does a Gaussian beam profile affect melt pool depth compared to a Flat-Top beam?"),
                 key="qdwa_query_input",
             )
 

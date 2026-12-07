@@ -1369,6 +1369,74 @@ class DomainOntology:
                 synonyms={name.lower(), f"{physics['beam_profile'].lower()} beam", f"{physics['material_system'].lower()}"},
                 definition=f"{name}: {physics['beam_profile']} beam on {physics['material_system']} ({physics['state']}). {physics['description']}")
 
+        # =====================================================================
+        # v6.4 ADDITIVE EXTENSION — Three new QDWA pillars' seed concepts.
+        # ---------------------------------------------------------------------
+        # These concepts underpin the 3 new pillars added to FOUR_CATEGORIES:
+        #   * materials_microstructure
+        #   * multicomponent_alloy_systems
+        #   * uncertainty_minimization
+        # They MUST be registered in the ontology before _build_synonym_index()
+        # so the resolver, extractor, and embedder pick them up; otherwise the
+        # new QDWA pillars would have empty seed lists and zero weight.
+        # =====================================================================
+        # --- Materials Microstructure ---
+        self._add_concept("grain_growth", ConceptType.PHENOMENON,
+            synonyms={"grain coarsening", "grain refinement", "abnormal grain growth"},
+            definition="Temporal change in grain size and morphology during solidification and post-solidification heat treatment.")
+        self._add_concept("precipitate_distribution", ConceptType.MICROSTRUCTURE,
+            synonyms={"precipitation", "second phase particles", "particle dispersion"},
+            definition="Spatial arrangement, size distribution, and volume fraction of secondary phases within the matrix.")
+        self._add_concept("texture_development", ConceptType.PHENOMENON,
+            synonyms={"crystallographic texture", "preferred orientation", "anisotropy"},
+            definition="Evolution of non-random crystallographic orientations driven by thermal gradients and solidification velocity.")
+        self._add_concept("recrystallization", ConceptType.PHENOMENON,
+            synonyms={"dynamic recrystallization", "static recrystallization", "nucleation of new grains"},
+            definition="Formation of strain-free grains replacing deformed microstructure during or after laser processing.")
+        self._add_concept("dendritic_growth", ConceptType.PHENOMENON,
+            synonyms={"columnar dendrites", "equiaxed dendrites", "dendrite arm spacing"},
+            definition="Directional solidification pattern governed by constitutional supercooling and the G/R ratio.")
+        self._add_concept("solidification_structure", ConceptType.MICROSTRUCTURE,
+            synonyms={"as-solidified microstructure", "solidification mode"},
+            definition="Primary microstructural features established during rapid laser-induced melting and resolidification.")
+
+        # --- Multicomponent Alloy Systems ---
+        self._add_concept("alloy_design", ConceptType.METHOD,
+            synonyms={"composition optimization", "CALPHAD-guided design", "machine learning alloy design"},
+            definition="Systematic selection of elemental compositions to achieve target thermophysical and mechanical properties.")
+        self._add_concept("element_partitioning", ConceptType.PHENOMENON,
+            synonyms={"solute redistribution", "segregation coefficient", "k_eff"},
+            definition="Non-uniform distribution of solute elements between solid and liquid phases during solidification.")
+        self._add_concept("intermetallic_compounds_multicomponent", ConceptType.MATERIAL,
+            synonyms={"complex intermetallics", "Laves phase", "sigma phase", "topologically close-packed"},
+            definition="Ordered multi-element compounds that form in multicomponent alloys; often brittle but strengthening.")
+        self._add_concept("solid_solution_strengthening", ConceptType.PROPERTY,
+            synonyms={"lattice distortion", "solute hardening", "atomic size mismatch"},
+            definition="Strengthening mechanism arising from solute atoms distorting the host lattice and impeding dislocation motion.")
+        self._add_concept("composition_optimization", ConceptType.PARAMETER,
+            synonyms={"multi-objective composition search", "Pareto-optimal alloy"},
+            definition="Iterative adjustment of elemental fractions to balance competing properties (strength vs ductility vs corrosion).")
+
+        # --- Uncertainty Minimization ---
+        self._add_concept("process_stability", ConceptType.PARAMETER,
+            synonyms={"parameter window", "processing robustness", "defect-free zone"},
+            definition="Range of laser parameters (power, speed, hatch) that consistently produce defect-free deposits.")
+        self._add_concept("parameter_sensitivity", ConceptType.PROPERTY,
+            synonyms={"design sensitivity", "tolerance analysis", "robustness metric"},
+            definition="Quantitative measure of how output quality varies with small perturbations in input process parameters.")
+        self._add_concept("error_propagation", ConceptType.METHOD,
+            synonyms={"uncertainty quantification", "Monte Carlo simulation", "polynomial chaos expansion"},
+            definition="Tracking how measurement and model uncertainties propagate through the physics chain to final predictions.")
+        self._add_concept("model_validation", ConceptType.METHOD,
+            synonyms={"experimental validation", "benchmarking", "ground-truth comparison"},
+            definition="Systematic comparison of computational predictions against experimental measurements to assess model fidelity.")
+        self._add_concept("statistical_confidence", ConceptType.PROPERTY,
+            synonyms={"confidence interval", "p-value", "Bayesian credible interval"},
+            definition="Probabilistic measure of reliability for predicted quantities given finite data and model assumptions.")
+        self._add_concept("robustness_optimization", ConceptType.METHOD,
+            synonyms={"Taguchi method", "response surface methodology", "stochastic optimization"},
+            definition="Optimization strategy that explicitly accounts for variability to find parameter settings insensitive to noise.")
+
         self._build_synonym_index()
         self._build_causal_chains()
     def _add_concept(
@@ -1570,6 +1638,26 @@ _HIERARCHY_PARENTS: Dict[str, Tuple[str, int]] = {
     "model_d": ("Computational Models", 1),
     "model_e": ("Computational Models", 1),
     "model_f": ("Computational Models", 1),
+    # v6.4 — Tier 1: Materials Microstructure (NEW PILLAR)
+    "grain_growth": ("Microstructure", 1),
+    "precipitate_distribution": ("Microstructure", 1),
+    "texture_development": ("Microstructure", 1),
+    "recrystallization": ("Microstructure", 1),
+    "dendritic_growth": ("Microstructure", 1),
+    "solidification_structure": ("Microstructure", 1),
+    # v6.4 — Tier 1: Multicomponent Alloy Systems (NEW PILLAR)
+    "alloy_design": ("Alloy Systems", 1),
+    "element_partitioning": ("Alloy Systems", 1),
+    "intermetallic_compounds_multicomponent": ("Alloy Systems", 1),
+    "solid_solution_strengthening": ("Alloy Systems", 1),
+    "composition_optimization": ("Alloy Systems", 1),
+    # v6.4 — Tier 1: Uncertainty Minimization (NEW PILLAR)
+    "process_stability": ("Uncertainty", 1),
+    "parameter_sensitivity": ("Uncertainty", 1),
+    "error_propagation": ("Uncertainty", 1),
+    "model_validation": ("Uncertainty", 1),
+    "statistical_confidence": ("Uncertainty", 1),
+    "robustness_optimization": ("Uncertainty", 1),
 }
 
 def get_hierarchy_label(concept_key: str,
@@ -1599,13 +1687,24 @@ LASER_KEYWORDS = [
     "machine learning", "physics-informed", "Marangoni convection"
 ]
 
+# v6.4 FIX: Previous version mapped material keywords to 'material_composition'
+# and computational keywords to 'computational_methods' — NEITHER string was
+# in FOUR_CATEGORIES, so `compute_query_category_weights()` silently dropped
+# them via `if cat in raw:`. Now both map to valid pillar keys.
+# v6.4 ADD: Three new regex patterns for the extended pillars.
 LASER_DESCRIPTOR_MAPPING = {
     r'laser|beam|profile|Gaussian|Flat-Top|Ring|Bessel': 'laser_beam_geometry',
     r'melt[\s-]?pool|marangoni|convection|thermal[\s-]?distribution|heat[\s-]?transfer': 'melt_pool_dynamics',
     r'phase[\s-]?field|order[\s-]?parameter|gibbs[\s-]?free[\s-]?energy|interfacial[\s-]?energy|phase[\s-]?transformation': 'phase_properties',
-    r'multicomponent|high[\s-]?entropy|HEA|Al[\s-]?based|Sn[\s-]?based|intermetallic|IMC|Cu6Sn5|Ti3Au': 'material_composition',
+    # v6.4 FIX: was 'material_composition' (not in FOUR_CATEGORIES)
+    r'multicomponent|high[\s-]?entropy|HEA|Al[\s-]?based|Sn[\s-]?based|intermetallic|IMC|Cu6Sn5|Ti3Au': 'melt_pool_dynamics',
     r'spatter|porosity|defect|crack|void|evolution': 'defect_formation',
-    r'digital[\s-]?twin|machine[\s-]?learning|physics[\s-]?informed|neural[\s-]?network': 'computational_methods',
+    # v6.4 FIX: was 'computational_methods' (not in FOUR_CATEGORIES)
+    r'digital[\s-]?twin|machine[\s-]?learning|physics[\s-]?informed|neural[\s-]?network': 'computational_models',
+    # --- v6.4 NEW PATTERNS FOR EXTENDED PILLARS ---
+    r'grain\s+growth|recrystalliz|dendrit|texture|solidification\s+structure|precipitat': 'materials_microstructure',
+    r'alloy\s+design|partition|solid\s+solution|composition\s+optimiz': 'multicomponent_alloy_systems',
+    r'stability|sensitivity|uncertainty|validation|confidence|robustness|error\s+propag': 'uncertainty_minimization',
 }
 
 LASER_QUANTITATIVE_PATTERNS = [
@@ -1702,6 +1801,10 @@ def get_laser_category_color(concept: str, cmap_colors=None) -> str:
         'defect_formation': '#d62728',
         'computational_models': '#9467bd',
         'general': '#c5b0d5',
+        # --- v6.4 NEW COLORS for extended pillars ---
+        'materials_microstructure': '#ec4899',                 # Pink
+        'multicomponent_alloy_systems': '#06b6d4',             # Cyan
+        'uncertainty_minimization': '#84cc16',                 # Lime
     }
     return color_map.get(cat, '#7f7f7f')
 
@@ -4962,11 +5065,24 @@ def render_concept_growth(
     for year in year_range:
         year_mask = df_filtered["Year"] == year
         year_df = df_filtered[year_mask]
-        year_text = ""
-        for idx, row in year_df.iterrows():
-            for col in df_filtered.columns:
-                if pd.notna(row[col]):
-                    year_text += " " + str(row[col])
+        year_text_parts = []
+        for _idx, row in year_df.iterrows():
+            for v in row.values:
+                # v6.4 FIX: Guard against arrays/lists/dicts BEFORE calling
+                # pd.notna(). When a column contains list/ndarray/dict values
+                # (common in JSON metadata), pd.notna(v) returns an array of
+                # bools, and `if <array>:` raises
+                # `ValueError: The truth value of an array...`.
+                if isinstance(v, (list, dict, np.ndarray)):
+                    continue
+                try:
+                    if pd.notna(v):
+                        year_text_parts.append(str(v))
+                except (ValueError, TypeError):
+                    # Belt-and-suspenders for Period, Timestamp, or other
+                    # exotic non-scalar types.
+                    pass
+        year_text = " ".join(year_text_parts)
         for concept in top_concepts:
             count = len(re.findall(r'\b' + re.escape(concept) + r'\b', year_text, re.I))
             growth_data.append({"Year": year, "Concept": concept, "Count": count})
@@ -5120,11 +5236,24 @@ def render_concept_timeline(
     for year in year_range:
         year_mask = df_filtered["Year"] == year
         year_df = df_filtered[year_mask]
-        year_text = ""
-        for idx, row in year_df.iterrows():
-            for col in df_filtered.columns:
-                if pd.notna(row[col]):
-                    year_text += " " + str(row[col])
+        year_text_parts = []
+        for _idx, row in year_df.iterrows():
+            for v in row.values:
+                # v6.4 FIX: Guard against arrays/lists/dicts BEFORE calling
+                # pd.notna(). When a column contains list/ndarray/dict values
+                # (common in JSON metadata), pd.notna(v) returns an array of
+                # bools, and `if <array>:` raises
+                # `ValueError: The truth value of an array...`.
+                if isinstance(v, (list, dict, np.ndarray)):
+                    continue
+                try:
+                    if pd.notna(v):
+                        year_text_parts.append(str(v))
+                except (ValueError, TypeError):
+                    # Belt-and-suspenders for Period, Timestamp, or other
+                    # exotic non-scalar types.
+                    pass
+        year_text = " ".join(year_text_parts)
         for concept in top_concepts:
             count = len(re.findall(
                 r'\b' + re.escape(concept) + r'\b', year_text, re.I
@@ -6912,13 +7041,28 @@ LASER_RESEARCH_PROBLEMS: Dict[LaserProblem, LaserProblemDefinition] = {
 # experts keep their original 4-category mapping; the 5th pillar acts purely
 # at the QDWA weight level (it changes which existing experts get amplified).
 # ============================================================================
-FOUR_CATEGORIES = ["laser_beam_geometry", "phase_properties", "melt_pool_dynamics", "defect_formation", "computational_models"]
+# v6.4: Extended from 5 to 8 pillars. Original 5 preserved for backward
+# compatibility with the v6.3 Physics tab, VLM two-pass pipeline, and the
+# NUMERICAL_MODELS_PHYSICS dict.
+FOUR_CATEGORIES = [
+    "laser_beam_geometry",
+    "phase_properties",
+    "melt_pool_dynamics",
+    "defect_formation",
+    "computational_models",          # KEEP — load-bearing for Physics tab + VLM pipeline
+    "materials_microstructure",      # v6.4 NEW
+    "multicomponent_alloy_systems",  # v6.4 NEW
+    "uncertainty_minimization",      # v6.4 NEW
+]
 CATEGORY_DISPLAY = {
     "laser_beam_geometry": "Laser Beam Geometry",
     "phase_properties": "Thermophysical Properties",
     "melt_pool_dynamics": "Melt Pool Dynamics",
     "defect_formation": "Defect Formation",
     "computational_models": "Computational Models",
+    "materials_microstructure": "Microstructure",           # v6.4 NEW
+    "multicomponent_alloy_systems": "Alloy Systems",        # v6.4 NEW
+    "uncertainty_minimization": "Uncertainty",              # v6.4 NEW
 }
 _LABEL2KEY = {
     "Laser Beam Geometry": "laser_beam_geometry",
@@ -6926,6 +7070,9 @@ _LABEL2KEY = {
     "Melt Pool Dynamics": "melt_pool_dynamics",
     "Defect Formation": "defect_formation",
     "Computational Models": "computational_models",
+    "Microstructure": "materials_microstructure",           # v6.4 NEW
+    "Alloy Systems": "multicomponent_alloy_systems",        # v6.4 NEW
+    "Uncertainty": "uncertainty_minimization",              # v6.4 NEW
 }
 
 CATEGORY_SEEDS: Dict[str, List[str]] = {k: [] for k in FOUR_CATEGORIES}
@@ -12279,6 +12426,32 @@ QDWA_CATEGORIES = {
         "physics_informed_digital_twins",
         "model_a", "model_b", "model_c", "model_d", "model_e", "model_f",
     ],
+    # v6.4 — 6th pillar: microstructure evolution phenomena.
+    "Materials_Microstructure": [
+        "grain_growth", "precipitate_distribution", "texture_development",
+        "recrystallization", "dendritic_growth", "solidification_structure",
+        "microstructure_evolution",
+    ],
+    # v6.4 — 7th pillar: alloy design and solute management.
+    # NOTE: multicomponent_alloy and high_entropy_alloy also appear under
+    # Melt_Pool_Dynamics (where they physically belong as the substrate
+    # being melted). They are intentionally cross-listed here so that
+    # queries about *alloy design* (rather than *melt pool behavior*) can
+    # route weight to this pillar via the soft_category_membership()
+    # cosine against the centroid. The centroid is the mean of all seed
+    # embeddings, so the cross-listing shifts the centroid toward
+    # alloy-design vocabulary without changing the per-concept ownership
+    # in the ontology.
+    "Multicomponent_Alloy_Systems": [
+        "alloy_design", "element_partitioning", "intermetallic_compounds_multicomponent",
+        "solid_solution_strengthening", "composition_optimization",
+        "multicomponent_alloy", "high_entropy_alloy",
+    ],
+    # v6.4 — 8th pillar: process robustness and statistical reliability.
+    "Uncertainty_Minimization": [
+        "process_stability", "parameter_sensitivity", "error_propagation",
+        "model_validation", "statistical_confidence", "robustness_optimization",
+    ],
 }
 
 CATEGORY_SHORT_NAMES = {
@@ -12287,6 +12460,9 @@ CATEGORY_SHORT_NAMES = {
     "Melt_Pool_Dynamics": "Melt Pool",
     "Defect_Formation": "Defects",
     "Computational_Models": "Models A–F",
+    "Materials_Microstructure": "Microstruct",       # v6.4 NEW
+    "Multicomponent_Alloy_Systems": "Alloy Sys",     # v6.4 NEW
+    "Uncertainty_Minimization": "Uncertainty",       # v6.4 NEW
 }
 
 CATEGORY_COLORS = {
@@ -12295,6 +12471,9 @@ CATEGORY_COLORS = {
     "Melt_Pool_Dynamics":           "#10B981",
     "Defect_Formation":             "#EF4444",
     "Computational_Models":         "#8B5CF6",
+    "Materials_Microstructure":     "#EC4899",   # Pink   — v6.4 NEW
+    "Multicomponent_Alloy_Systems": "#06B6D4",   # Cyan   — v6.4 NEW
+    "Uncertainty_Minimization":     "#84CC16",   # Lime   — v6.4 NEW
 }
 
 

@@ -106,6 +106,30 @@ import plotly.graph_objects as go
 import plotly.express as px
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# ============================================================================
+# v6.5 — FFT MECHANICAL SOLVER DEPENDENCIES (Numba JIT + scipy.fft)
+# ----------------------------------------------------------------------------
+# Numba accelerates the pointwise eigenstrain / stress / energy kernels by
+# ~50-100x via JIT compilation.  If unavailable, a pure-Python fallback keeps
+# the solver functional (slower).  scipy.fft provides the FFT convolution
+# for the Green's function mechanical equilibrium solve.
+# ============================================================================
+try:
+    from numba import njit, prange
+    NUMBA_AVAILABLE = True
+except ImportError:
+    NUMBA_AVAILABLE = False
+    def njit(*args, **kwargs):
+        """Fallback decorator when Numba is not installed."""
+        def decorator(func):
+            return func
+        if len(args) == 1 and callable(args[0]):
+            return args[0]
+        return decorator
+    prange = range
+
+from scipy.fft import fft2, ifft2, fftfreq
+
 warnings.filterwarnings('ignore')
 
 # --- LLM & Query Analysis imports ---
@@ -924,26 +948,35 @@ LASER_EXPERT_LABELS = [
 # MPa, length in micrometres, current density in mA/cm^2, concentration in
 # mol/L, overpotential in mV.
 # ============================================================================
-NUMERICAL_MODEL_NAMES: List[str] = ["Model A", "Model B", "Model C", "Model D", "Model E", "Model F"]
+# v6.5 — BASE_MODEL_NAMES is the hardcoded baseline.  Users can extend this
+# at runtime via `model_physics_overrides.json` (sidebar uploader); the union
+# of baseline + user-defined names is returned by `get_dynamic_model_names()`.
+BASE_MODEL_NAMES: List[str] = ["Model A", "Model B", "Model C",
+                                "Model D", "Model E", "Model F"]
+
+# Backward-compat alias: legacy code references `NUMERICAL_MODEL_NAMES`.
+NUMERICAL_MODEL_NAMES: List[str] = BASE_MODEL_NAMES
 
 # ============================================================================
 # v6.3.1 — GLOBAL MATERIAL PROPERTIES & SIMULATION PARAMETERS
 # ----------------------------------------------------------------------------
-# Extracted verbatim from manuscript Table (params_enhanced) and Table
-# (ranges_enhanced). These values are SHARED across all 6 models; each model's
-# per-model dict below references them for convenience, but the authoritative
-# source is this dict.
+# Thermophysical properties for multicomponent laser-AM systems.  These values
+# are SHARED across all 6 baseline models; each model's per-model dict below
+# references them for convenience, but the authoritative source is this dict.
 #
-# References (from manuscript main.txt):
-#   He2021-ACSAMI       → Li metal Young's modulus
-#   2011Mechanical       → LiPF6 liquid electrolyte Young's modulus
-#   Fu2020-ACSAMI        → LLZO Young's modulus & Poisson's ratio
-#   Masias2018-JMSC      → Li metal Poisson's ratio
-#   shen2024dead         → Mobility coefficients M_e, M_s
-#   2025Study            → Mobility coefficient M_φ
-#   ren2020inhibit       → σ_e, σ_φ conductivities
-#   arguello2022microstructure → σ_s conductivity
-#   zhang2022dead        → c_s_eq, c_0_eq concentrations
+# v6.5 CLEANUP: The previous comment block cited Li-ion battery references
+# (Li metal Young's modulus, LiPF6 electrolyte, LLZO solid electrolyte,
+# mobility coefficients M_e/M_s, conductivities σ_e/σ_φ/σ_s, concentrations
+# c_s_eq/c_0_eq).  None of those quantities appear in the dict below — the
+# dict contains only laser-AM thermophysical properties (thermal conductivity,
+# specific heat, density, latent heat, surface tension, Marangoni coefficient)
+# for Al-Si-Mg / Sn-Ag-Cu / HEA systems.  The stale references have been
+# removed to prevent misinterpretation.
+#
+# Representative sources for the laser-AM values below:
+#   * Al-Si-Mg:  ASM Handbook Vol. 2 / Mills (2002) recommended values
+#   * Sn-Ag-Cu: NIST database / Siewert (2002) for lead-free solder alloys
+#   * HEA:      Tsai & Yeh (2019) high-entropy alloys textbook
 # ============================================================================
 GLOBAL_MATERIAL_PROPERTIES: Dict[str, Any] = {
     "thermal_conductivity_al_simg": 150.0, "thermal_conductivity_sn_ag_cu": 60.0, "thermal_conductivity_hea": 25.0,
@@ -962,28 +995,21 @@ GLOBAL_SIMULATION_PARAMETERS: Dict[str, Any] = {
 }
 
 # ============================================================================
-# v6.3.1 — PER-MODEL PHYSICS (verified against manuscript main.txt)
+# v6.3.1 / v6.5 — PER-MODEL PHYSICS (laser-AM phase-field instances)
 # ----------------------------------------------------------------------------
-# S/L ratios from the FINALIZED figure caption of Fig.1 (fig1-fin.png):
-#   "Model A with solid-electrolyte boundary layer, S/L = 4:1;
-#    Model B with alternating electrolyte layers, S/L = 2:3;
-#    Model C having central solid-electrolyte layer, S/L = 4:1;
-#    Model D with solid-electrolyte boundary layer and S/L = 3:2;
-#    Model E having alternating electrolyte layers, S/L = 1:4;
-#    Model F with central solid-electrolyte layer, S/L = 2:3."
+# Six canonical laser-AM configurations spanning 3 beam profiles × 3 material
+# systems × 2 states (solid substrate / powder bed).  These are the BASELINE
+# models; additional models (Model G, H, ...) can be added at runtime via the
+# sidebar `model_physics_overrides.json` uploader and are discovered
+# automatically by `get_dynamic_model_names()`.
 #
-# Microstructure length % from manuscript Results section:
-#   Model A: 88%, Model B: >90%, Model C: 97%, Model D: ~90%, Model E: >90%, Model F: 93%
-#
-# Time to max length from Fig.5(b) caption:
-#   A=710s, B=793s, C=1037s, D=750s, E=671s, F=2359s
-#
-# Area fraction from Fig.5(b) red curve (and text for Model A: 3.6%):
-#   A=3.6%, B=5.8%, C=2.9%, D=3.3%, E=8.8%, F=4.1%
-#
-# Von Mises stress range: 0–0.059 GPa (from text). Model A reaches the max
-# 0.059 GPa at the solid-state boundary near the electrode. Other models
-# estimated proportionally based on solid fraction and geometry.
+# v6.5 CLEANUP: The previous comment block referenced "solid-electrolyte
+# boundary layer" and "alternating electrolyte layers" — that was stale Li-ion
+# battery terminology from a repurposed codebase.  The actual models describe
+# laser beam profiles on multicomponent alloy substrates/powder beds.  The
+# stale manuscript-specific metrics (microstructure length %, time to max,
+# area fraction, von Mises stress) that did not appear in the dict have been
+# removed; only the fields actually present in each model's dict are shown.
 # ============================================================================
 NUMERICAL_MODELS_PHYSICS: Dict[str, Dict[str, Any]] = {
     "Model A": {
@@ -1060,19 +1086,58 @@ PHYSICS_FIELD_TO_CONCEPT: Dict[str, str] = {
 }
 
 
+def get_dynamic_model_names() -> List[str]:
+    """v6.5: Union of hardcoded baseline + user-uploaded overrides, sorted.
+
+    Returns model names in a stable order: baseline A–F first (by length then
+    name), then any user-defined names (Model G, Model H, Model Custom-1, …).
+    This is the single source of truth for "how many models exist" — every
+    visualization loop, ontology builder, and similarity matrix should call
+    this instead of reading `NUMERICAL_MODEL_NAMES` directly.
+    """
+    overrides = (st.session_state.get("model_physics_overrides", {})
+                 if hasattr(st, "session_state") else {})
+    all_names = set(BASE_MODEL_NAMES) | set(overrides.keys())
+    # Sort: lexicographic by length then name (Model A < ... < Model F < Model G < Model Custom)
+    return sorted(list(all_names), key=lambda x: (len(x), x))
+
+
 def get_model_physics(model_name: str) -> Dict[str, Any]:
     """Return the physics dict for a model, merging hardcoded defaults with
-    any user-uploaded overrides stored in `st.session_state['model_physics_overrides']`."""
-    base = dict(NUMERICAL_MODELS_PHYSICS.get(model_name, {}))
-    overrides = st.session_state.get("model_physics_overrides", {}) if hasattr(st, "session_state") else {}
+    any user-uploaded overrides stored in `st.session_state['model_physics_overrides']`.
+
+    v6.5: For brand-new models (e.g. Model G) not in `NUMERICAL_MODELS_PHYSICS`,
+    initializes from a generic template so the radar chart / similarity matrix
+    / ontology all have well-formed fields to work with.
+    """
+    if model_name in NUMERICAL_MODELS_PHYSICS:
+        base = dict(NUMERICAL_MODELS_PHYSICS[model_name])
+    else:
+        # Generic template for user-defined models
+        base = {
+            "beam_profile": "Custom",
+            "material_system": "Custom Alloy",
+            "state": "Solid",
+            "laser_irradiance_kw_cm2": 0.0,
+            "scan_speed_nm_ms": 0.0,
+            "melt_pool_depth_nm": 0.0,
+            "imc_thickness_nm": 0.0,
+            "spatter_risk": "Unknown",
+            "porosity_risk": "Unknown",
+            "n_components": 2,
+            "m_phases": 2,
+            "description": f"User-defined model: {model_name}",
+        }
+    overrides = (st.session_state.get("model_physics_overrides", {})
+                 if hasattr(st, "session_state") else {})
     if model_name in overrides:
         base.update(overrides[model_name])
     return base
 
 
 def get_all_model_physics() -> Dict[str, Dict[str, Any]]:
-    """Return all 6 models' physics with overrides applied."""
-    return {name: get_model_physics(name) for name in NUMERICAL_MODEL_NAMES}
+    """Return physics for ALL models (baseline + dynamic user-defined)."""
+    return {name: get_model_physics(name) for name in get_dynamic_model_names()}
 
 
 def model_physics_to_text(model_name: str) -> str:
@@ -1090,6 +1155,581 @@ def model_physics_to_text(model_name: str) -> str:
         else:
             parts.append(f"{k}: {v}")
     return ". ".join(parts)
+
+
+# ============================================================================
+# v6.5 — GENERIC PHASE-FIELD EQUATION ENGINE (n components, m phases)
+# ----------------------------------------------------------------------------
+# Project-generic formulations.  The equations are templates that expand /
+# contract based on the user-chosen n (number of components) and m (number of
+# phases).  No author names; the equations are the standard multiphase-field
+# framework used across the laser-AM / phase-field community.
+# ============================================================================
+def generate_pf_equations(n_components: int, m_phases: int) -> Dict[str, Dict[str, str]]:
+    """Generate the full PDE set for an n-component, m-phase system.
+
+    Returns a dict mapping equation-name → {latex, caption, domain}.  The
+    caller (`render_equations_panel`) groups by domain and renders each group
+    in an expander.
+    """
+    n_indep = max(1, n_components - 1)
+    comp_list = [f"c_{{{i}}}" for i in range(1, n_indep + 1)]
+    comp_rhs = r",\,".join(comp_list)
+    eta_list = [rf"\eta_{{{i}}}" for i in range(1, m_phases + 1)]
+    eta_rhs = r",\,".join(eta_list)
+
+    return {
+        "cahn_hilliard_system": {
+            "latex": (rf"\frac{{\partial c_\alpha}}{{\partial t}} = "
+                      rf"\nabla\cdot\left[\sum_i h_i M_i(T)\nabla"
+                      rf"\frac{{\delta f_{{bulk}}}}{{\delta c_\alpha}}\right] "
+                      rf"- \vec{{u}}\cdot\nabla c_\alpha, \quad "
+                      rf"\alpha \in \{{{comp_rhs}\}}"),
+            "caption": (f"{n_indep} independent Cahn-Hilliard equations "
+                        f"(one per independent component)"),
+            "domain": "diffusion",
+        },
+        "allen_cahn_system": {
+            "latex": (rf"\frac{{\partial \eta_i}}{{\partial t}} = "
+                      rf"-L_i(\eta)\left(\frac{{\partial f_{{bulk}}}}"
+                      rf"{{\partial \eta_i}} - \nabla\cdot"
+                      rf"\frac{{\partial f_{{int}}}}{{\partial \nabla\eta_i}}"
+                      rf"\right), \quad i \in \{{{eta_rhs}\}}"),
+            "caption": f"{m_phases} Allen-Cahn equations (one per phase)",
+            "domain": "phase_evolution",
+        },
+        "heat_transfer": {
+            "latex": (r"\rho\langle T\rangle C_p\langle T\rangle"
+                      r"\left(\frac{\partial T}{\partial t} + "
+                      r"\vec{u}\cdot\nabla T\right) = "
+                      r"\nabla\cdot(k_{th}\nabla T) + Q_{laser}"),
+            "caption": "Non-isothermal heat equation with generic laser source",
+            "domain": "thermal",
+        },
+        "generic_laser_source": {
+            "latex": (r"Q_L(\mathbf{x},t) = A_{abs}\,P(t)\,"
+                      r"S_{\Lambda}(\mathbf{x}_{\parallel}-\mathbf{x}_s(t))\,"
+                      r"D(z;\ell_{dep})"),
+            "caption": ("Generic moving laser source: $S_\\Lambda$ is the "
+                        "beam-profile kernel (Gaussian / Flat-Top / Ring / "
+                        "Bessel / Custom)"),
+            "domain": "laser",
+        },
+        "navier_stokes": {
+            "latex": (r"\rho\left(\frac{\partial \vec{u}}{\partial t} + "
+                      r"\vec{u}\cdot\nabla\vec{u}\right) = -\nabla p + "
+                      r"\mu\nabla^2\vec{u} + \vec{F}_{boussinesq}"),
+            "caption": "Incompressible melt-pool flow (active only where eta_LIQUID > 0)",
+            "domain": "fluid_flow",
+        },
+        "total_free_energy": {
+            "latex": (r"F_{total} = \int_V\left(\sum_i h_i f_i^{bulk}"
+                      r"(c^i, T) + m f_{barrier} + \frac{\kappa}{2}"
+                      r"\sum_i|\nabla\eta_i|^2\right)dV"),
+            "caption": "Total free energy functional coupling bulk + interfacial contributions",
+            "domain": "thermodynamics",
+        },
+        "phase_fraction_interpolation": {
+            "latex": r"h_a(\eta) = \frac{\eta_a^2}{\sum_{b=1}^{q}\eta_b^2 + \epsilon}",
+            "caption": f"Thermodynamically-consistent interpolation (q = {m_phases})",
+            "domain": "phase_field",
+        },
+        "property_interpolation": {
+            "latex": r"\Psi(\mathbf{x},t) = \sum_{a=1}^{q} h_a\,\Psi_a(\mathbf{c}^{a},T)",
+            "caption": "Phase- and composition-dependent property interpolation",
+            "domain": "materials",
+        },
+        "lewis_number": {
+            "latex": r"Le_\alpha = \frac{k_{th}}{\rho C_p D_\alpha}",
+            "caption": "Lewis number - ratio of thermal to chemical diffusivity",
+            "domain": "diffusion_kinetics",
+        },
+    }
+
+
+def render_equations_panel(n: int, m: int) -> None:
+    """Render the equation registry for the chosen n, m, grouped by domain."""
+    eqs = generate_pf_equations(n, m)
+    domain_labels = {
+        "thermodynamics":     "Thermodynamics",
+        "phase_evolution":    "Phase Evolution",
+        "phase_field":        "Phase-Field Interpolation",
+        "diffusion":          "Chemical Diffusion",
+        "diffusion_kinetics": "Diffusion Kinetics",
+        "fluid_flow":         "Fluid Flow",
+        "thermal":            "Thermal",
+        "laser":              "Laser Source",
+        "materials":          "Material Properties",
+    }
+    domains: Dict[str, List[Tuple[str, Dict]]] = {}
+    for eq_name, eq_data in eqs.items():
+        domains.setdefault(eq_data["domain"], []).append((eq_name, eq_data))
+
+    for domain, eqs_in_domain in domains.items():
+        with st.expander(domain_labels.get(domain, domain.title()), expanded=False):
+            for eq_name, eq_data in eqs_in_domain:
+                st.markdown(f"**{eq_name.replace('_', ' ').title()}**")
+                st.latex(eq_data["latex"])
+                st.caption(eq_data["caption"])
+
+
+# ============================================================================
+# v6.5 — FFT MECHANICAL SOLVER (Numba JIT, project-generic)
+# ----------------------------------------------------------------------------
+# Solves div(sigma) = 0 for heterogeneous microstructures via FFT-based
+# Green's function convolution.  Returns elastic energy density E_mech(x)
+# that feeds back into the phase-field bulk free energy as an additional
+# driving force.  The solver is 2D plane-strain; extension to 3D is
+# straightforward but requires 3D FFTs and a 3D Green's function tensor.
+# ============================================================================
+@njit(cache=True, parallel=True)
+def _compute_eigenstrain_2d(c_field, vegard_coeffs, c_ref):
+    """Eigenstrain field from composition via Vegard's law (isotropic)."""
+    n_comp, Ny, Nx = c_field.shape
+    eigenstrain = np.zeros((2, 2, Ny, Nx), dtype=np.float64)
+    for y in prange(Ny):
+        for x in range(Nx):
+            trace = 0.0
+            for alpha in range(n_comp):
+                trace += vegard_coeffs[alpha] * (c_field[alpha, y, x] - c_ref[alpha])
+            eigenstrain[0, 0, y, x] = trace / 2.0
+            eigenstrain[1, 1, y, x] = trace / 2.0
+    return eigenstrain
+
+
+@njit(cache=True, parallel=True)
+def _compute_stiffness_field_2d(eta_field, phase_stiffness):
+    """Spatially-varying stiffness from phase-field interpolation."""
+    m_phases, Ny, Nx = eta_field.shape
+    C_field = np.zeros((2, 2, 2, 2, Ny, Nx), dtype=np.float64)
+    for y in prange(Ny):
+        for x in range(Nx):
+            denom = 0.0
+            for a in range(m_phases):
+                denom += eta_field[a, y, x] ** 2
+            denom = max(denom, 1e-12)
+            for a in range(m_phases):
+                h_a = (eta_field[a, y, x] ** 2) / denom
+                for i in range(2):
+                    for j in range(2):
+                        for k in range(2):
+                            for l in range(2):
+                                C_field[i, j, k, l, y, x] += (
+                                    h_a * phase_stiffness[a, i, j, k, l])
+    return C_field
+
+
+@njit(cache=True)
+def _contract_stress(C_field, strain_field, eigenstrain_field):
+    """Stress sigma = C : (eps - eps*) pointwise."""
+    _, _, _, _, Ny, Nx = C_field.shape
+    stress = np.zeros((2, 2, Ny, Nx), dtype=np.float64)
+    for y in range(Ny):
+        for x in range(Nx):
+            for i in range(2):
+                for j in range(2):
+                    s = 0.0
+                    for k in range(2):
+                        for l in range(2):
+                            eff = (strain_field[k, l, y, x]
+                                   - eigenstrain_field[k, l, y, x])
+                            s += C_field[i, j, k, l, y, x] * eff
+                    stress[i, j, y, x] = s
+    return stress
+
+
+@njit(cache=True, parallel=True)
+def _elastic_energy_density(stress_field, strain_field, eigenstrain_field):
+    """E_mech = 0.5 * sigma : (eps - eps*) pointwise."""
+    _, Ny, Nx = stress_field.shape
+    E_mech = np.zeros((Ny, Nx), dtype=np.float64)
+    for y in prange(Ny):
+        for x in range(Nx):
+            e = 0.0
+            for i in range(2):
+                for j in range(2):
+                    eff = (strain_field[i, j, y, x]
+                           - eigenstrain_field[i, j, y, x])
+                    e += stress_field[i, j, y, x] * eff
+            E_mech[y, x] = 0.5 * e
+    return E_mech
+
+
+class FFTMechanicalSolver:
+    """Lightweight FFT-based mechanical equilibrium solver (2D plane strain).
+
+    Solves div(sigma) = 0 via iterative FFT convolution with the Green's
+    function of the reference medium.  The heterogeneous stiffness field is
+    interpolated from the phase-field order parameters.  The eigenstrain
+    (stress-free transformation strain) is computed from composition via
+    Vegard's law.
+
+    Parameters
+    ----------
+    grid_size : Tuple[int, int]
+        (Ny, Nx) of the simulation domain.
+    reference_stiffness : float
+        Young's modulus of the homogeneous reference medium (Pa).
+    """
+
+    def __init__(self, grid_size: Tuple[int, int] = (256, 256),
+                 reference_stiffness: float = 100e9):
+        self.Ny, self.Nx = grid_size
+        self.C_ref = reference_stiffness
+        self._green_func: Optional[np.ndarray] = None
+        self._cache: Dict[str, Dict[str, np.ndarray]] = {}
+
+    def _build_green_function(self) -> np.ndarray:
+        if self._green_func is not None:
+            return self._green_func
+        ky = fftfreq(self.Ny, d=1.0 / self.Ny)
+        kx = fftfreq(self.Nx, d=1.0 / self.Nx)
+        KY, KX = np.meshgrid(ky, kx, indexing='ij')
+        k2 = KY ** 2 + KX ** 2
+        k2[0, 0] = 1.0  # avoid division by zero at DC
+        green = np.zeros((2, 2, 2, 2, self.Ny, self.Nx), dtype=np.complex128)
+        for i in range(2):
+            for j in range(2):
+                for k in range(2):
+                    for l in range(2):
+                        ki = KY if i == 0 else KX
+                        kj = KY if j == 0 else KX
+                        kk = KY if k == 0 else KX
+                        kl = KY if l == 0 else KX
+                        term = np.zeros_like(k2, dtype=np.complex128)
+                        if j == l:
+                            term += ki * kk
+                        if i == l:
+                            term += kj * kk
+                        if j == k:
+                            term += ki * kl
+                        if i == k:
+                            term += kj * kl
+                        green[i, j, k, l] = term / (2.0 * self.C_ref * k2)
+        self._green_func = green
+        return green
+
+    def solve(self, c_field: np.ndarray, eta_field: np.ndarray,
+              vegard_coeffs: np.ndarray, c_ref: np.ndarray,
+              phase_stiffness: np.ndarray) -> Dict[str, np.ndarray]:
+        """Run the FFT mechanical equilibrium solve.
+
+        Parameters
+        ----------
+        c_field : ndarray, shape (n_comp, Ny, Nx)
+            Composition fields for each component.
+        eta_field : ndarray, shape (m_phases, Ny, Nx)
+            Phase-field order parameters.
+        vegard_coeffs : ndarray, shape (n_comp,)
+            Vegard's law coefficients (lattice strain per unit composition).
+        c_ref : ndarray, shape (n_comp,)
+            Reference composition for eigenstrain = 0.
+        phase_stiffness : ndarray, shape (m_phases, 2, 2, 2, 2)
+            Isotropic stiffness tensor for each phase (Pa).
+
+        Returns
+        -------
+        dict with keys: eigenstrain, stiffness_field, stress, elastic_energy,
+                        strain, cache_key
+        """
+        cache_key = hashlib.md5(
+            c_field.tobytes() + eta_field.tobytes()
+            + vegard_coeffs.tobytes() + c_ref.tobytes()
+        ).hexdigest()[:12]
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+
+        # Resize inputs if grid mismatch
+        if c_field.shape[1:] != (self.Ny, self.Nx):
+            from scipy.ndimage import zoom
+            zy = self.Ny / c_field.shape[1]
+            zx = self.Nx / c_field.shape[2]
+            c_field = zoom(c_field, (1, zy, zx), order=1)
+        if eta_field.shape[1:] != (self.Ny, self.Nx):
+            from scipy.ndimage import zoom
+            zy = self.Ny / eta_field.shape[1]
+            zx = self.Nx / eta_field.shape[2]
+            eta_field = zoom(eta_field, (1, zy, zx), order=1)
+
+        eigenstrain = _compute_eigenstrain_2d(c_field, vegard_coeffs, c_ref)
+        C_field = _compute_stiffness_field_2d(eta_field, phase_stiffness)
+        strain = np.zeros_like(eigenstrain)
+        green = self._build_green_function()
+
+        # Fixed-point iteration (20 steps is sufficient for moderate contrast)
+        for _ in range(20):
+            stress = _contract_stress(C_field, strain, eigenstrain)
+            stress_hat = np.zeros((2, 2, self.Ny, self.Nx), dtype=np.complex128)
+            for i in range(2):
+                for j in range(2):
+                    stress_hat[i, j] = fft2(stress[i, j])
+            delta_strain_hat = np.zeros_like(stress_hat)
+            for i in range(2):
+                for j in range(2):
+                    for k in range(2):
+                        for l in range(2):
+                            delta_strain_hat[i, j] += (
+                                green[i, j, k, l] * stress_hat[k, l])
+            for i in range(2):
+                for j in range(2):
+                    strain[i, j] -= np.real(ifft2(delta_strain_hat[i, j]))
+
+        stress = _contract_stress(C_field, strain, eigenstrain)
+        E_mech = _elastic_energy_density(stress, strain, eigenstrain)
+
+        result = {
+            "eigenstrain": eigenstrain,
+            "stiffness_field": C_field,
+            "stress": stress,
+            "elastic_energy": E_mech,
+            "strain": strain,
+            "cache_key": cache_key,
+        }
+        if len(self._cache) > 10:
+            del self._cache[next(iter(self._cache))]
+        self._cache[cache_key] = result
+        return result
+
+
+@st.cache_resource(show_spinner=False)
+def get_fft_solver(grid_size: Tuple[int, int] = (256, 256)) -> FFTMechanicalSolver:
+    """Cached singleton FFT solver instance."""
+    return FFTMechanicalSolver(grid_size=grid_size)
+
+
+# ============================================================================
+# v6.5 — QWEN 30B FFT PARAMETER EXTRACTOR (uses existing Ollama backend)
+# ----------------------------------------------------------------------------
+# Prompts a local Qwen model (pulled via `ollama pull`) to extract mechanical
+# solver parameters (Vegard coefficients, phase stiffness, interface width)
+# from the user's natural-language query + JSON overrides + VLM figure
+# descriptions.  Falls back to a built-in defaults table for common systems.
+# ============================================================================
+FFT_EXTRACTION_PROMPT = """You are an expert in computational mechanics and
+phase-field modeling. Extract mechanical solver parameters from the user's
+input. Return ONLY valid JSON with keys:
+{"n_components": int, "m_phases": int,
+ "components": [element symbols], "phases": [phase names],
+ "vegard_coefficients": {element: float},
+ "reference_composition": {element: float},
+ "phase_stiffness_gpa": {phase: float},
+ "interface_width_nm": float, "eigenstrain_magnitude": float}
+
+Defaults for common systems:
+- CoCrFeNi: vegard={Co:0.012,Cr:0.008,Fe:0.010,Ni:0.011},
+            stiffness={FCC:200,LIQUID:0}, interface_width=10
+- Ti-Au:    vegard={Ti:0.015,Au:0.018},
+            stiffness={HCP:110,FCC:80,IMC:180,LIQUID:0}, interface_width=10
+- Al-Si-Mg: vegard={Al:0.010,Si:0.008,Mg:0.012},
+            stiffness={FCC:70,LIQUID:0}, interface_width=10"""
+
+
+def _default_fft_parameters(system: str) -> Dict[str, Any]:
+    """Built-in defaults for common multicomponent alloy systems."""
+    defaults = {
+        "CoCrFeNi": {
+            "n_components": 4, "m_phases": 2,
+            "components": ["Co", "Cr", "Fe", "Ni"],
+            "phases": ["FCC", "LIQUID"],
+            "vegard_coefficients": {"Co": 0.012, "Cr": 0.008,
+                                    "Fe": 0.010, "Ni": 0.011},
+            "reference_composition": {"Co": 0.25, "Cr": 0.25,
+                                      "Fe": 0.25, "Ni": 0.25},
+            "phase_stiffness_gpa": {"FCC": 200.0, "LIQUID": 0.0},
+            "interface_width_nm": 10.0, "eigenstrain_magnitude": 0.01,
+        },
+        "Ti-Au": {
+            "n_components": 2, "m_phases": 4,
+            "components": ["Ti", "Au"],
+            "phases": ["HCP", "FCC", "IMC", "LIQUID"],
+            "vegard_coefficients": {"Ti": 0.015, "Au": 0.018},
+            "reference_composition": {"Ti": 0.5, "Au": 0.5},
+            "phase_stiffness_gpa": {"HCP": 110.0, "FCC": 80.0,
+                                    "IMC": 180.0, "LIQUID": 0.0},
+            "interface_width_nm": 10.0, "eigenstrain_magnitude": 0.015,
+        },
+        "Al-Si-Mg": {
+            "n_components": 3, "m_phases": 2,
+            "components": ["Al", "Si", "Mg"],
+            "phases": ["FCC", "LIQUID"],
+            "vegard_coefficients": {"Al": 0.010, "Si": 0.008, "Mg": 0.012},
+            "reference_composition": {"Al": 0.90, "Si": 0.05, "Mg": 0.05},
+            "phase_stiffness_gpa": {"FCC": 70.0, "LIQUID": 0.0},
+            "interface_width_nm": 10.0, "eigenstrain_magnitude": 0.008,
+        },
+    }
+    return defaults.get(system, defaults["CoCrFeNi"])
+
+
+def extract_fft_parameters_with_qwen(user_input: str,
+                                     model_tag: str = "qwen3:30b-a3b"
+                                     ) -> Dict[str, Any]:
+    """Use Qwen (Ollama) to extract FFT parameters from user input.
+
+    Falls back to `_default_fft_parameters("CoCrFeNi")` if Ollama is
+    unavailable, the model is not pulled, or the response cannot be parsed.
+    """
+    if not OLLAMA_AVAILABLE or not _ollama_has_model(model_tag):
+        return _default_fft_parameters("CoCrFeNi")
+    try:
+        client = ollama.Client(host=OLLAMA_BASE_URL)
+        response = client.chat(
+            model=model_tag,
+            messages=[
+                {"role": "system", "content": FFT_EXTRACTION_PROMPT},
+                {"role": "user", "content": user_input},
+            ],
+            options={"temperature": 0.1, "num_predict": 1024},
+            format="json",
+        )
+        content = _ollama_content(response)
+        json_match = re.search(r"\{.*\}", content, re.DOTALL)
+        if json_match:
+            params = json.loads(json_match.group())
+            defaults = _default_fft_parameters("CoCrFeNi")
+            for key in ["n_components", "m_phases", "components", "phases",
+                        "vegard_coefficients", "reference_composition",
+                        "phase_stiffness_gpa"]:
+                if key not in params:
+                    params[key] = defaults[key]
+            return params
+    except Exception as e:
+        st.warning(f"Qwen FFT parameter extraction failed: {e}")
+    return _default_fft_parameters("CoCrFeNi")
+
+
+def build_phase_stiffness_tensor(params: Dict[str, Any]) -> np.ndarray:
+    """Convert scalar Young's modulus to 4th-order isotropic stiffness tensor.
+
+    Uses Poisson ratio nu = 0.3 (typical for metals).  Returns shape
+    (m_phases, 2, 2, 2, 2) in Pa.
+    """
+    m_phases = params["m_phases"]
+    phase_stiffness = np.zeros((m_phases, 2, 2, 2, 2), dtype=np.float64)
+    nu = 0.3
+    for a, phase in enumerate(params["phases"]):
+        E = params["phase_stiffness_gpa"].get(phase, 0.0) * 1e9
+        lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+        mu = E / (2 * (1 + nu))
+        for i in range(2):
+            for j in range(2):
+                for k in range(2):
+                    for l in range(2):
+                        dij = 1.0 if i == j else 0.0
+                        dkl = 1.0 if k == l else 0.0
+                        dik = 1.0 if i == k else 0.0
+                        djl = 1.0 if j == l else 0.0
+                        dil = 1.0 if i == l else 0.0
+                        djk = 1.0 if j == k else 0.0
+                        phase_stiffness[a, i, j, k, l] = (
+                            lam * dij * dkl + mu * (dik * djl + dil * djk))
+    return phase_stiffness
+
+
+def _generate_synthetic_fields(fft_params: Dict[str, Any],
+                               grid_size: Tuple[int, int]
+                               ) -> Tuple[np.ndarray, np.ndarray]:
+    """Synthetic composition + phase fields for FFT demo.
+
+    Generates a circular inclusion inside a matrix, with smooth diffuse
+    interfaces whose width is controlled by `interface_width_nm`.  Used when
+    the user has not uploaded real phase-field simulation snapshots.
+    """
+    n_comp = fft_params["n_components"]
+    m_phases = fft_params["m_phases"]
+    Ny, Nx = grid_size
+    y, x = np.ogrid[:Ny, :Nx]
+    center_y, center_x = Ny // 2, Nx // 2
+    radius = min(Ny, Nx) // 4
+    r = np.sqrt((y - center_y) ** 2 + (x - center_x) ** 2)
+    eta_field = np.zeros((m_phases, Ny, Nx), dtype=np.float64)
+    iw = fft_params.get("interface_width_nm", 10.0)
+    eta_field[0] = 1.0 / (1.0 + np.exp(-(r - radius) / (iw / 5)))
+    if m_phases > 1:
+        eta_field[1] = 1.0 - eta_field[0]
+    eta_sum = eta_field.sum(axis=0, keepdims=True)
+    eta_sum[eta_sum == 0] = 1.0
+    eta_field = eta_field / eta_sum
+    c_field = np.zeros((n_comp, Ny, Nx), dtype=np.float64)
+    c_ref = np.array([fft_params["reference_composition"].get(e, 0.25)
+                      for e in fft_params["components"]])
+    c_grain = c_ref * 1.1
+    c_grain = c_grain / c_grain.sum()
+    for alpha in range(n_comp):
+        c_field[alpha] = ((1.0 - eta_field[min(1, m_phases - 1)]) * c_ref[alpha]
+                          + eta_field[min(1, m_phases - 1)] * c_grain[alpha])
+    return c_field, eta_field
+
+
+def _run_fft_inference_pipeline(fft_model: str,
+                                grid_size: Tuple[int, int],
+                                manual_vegard: str = "",
+                                manual_stiffness: str = "") -> None:
+    """Execute the FFT inference pipeline (called from sidebar button).
+
+    1. Extract mechanical parameters from query/JSON/VLM context using Qwen.
+    2. Build phase stiffness tensors from scalar Young's moduli.
+    3. Generate synthetic composition + phase fields (or use uploaded ones).
+    4. Run the FFT mechanical equilibrium solver.
+    5. Store results in session_state for the physics tab to display.
+    """
+    metrics = get_metrics_logger()
+    metrics.start_step("FFT Mechanical Solver")
+    with st.sidebar.spinner("Extracting FFT parameters with Qwen..."):
+        qwen_input_parts = []
+        if st.session_state.get("last_query_text"):
+            qwen_input_parts.append(
+                f"User query: {st.session_state['last_query_text']}")
+        overrides = st.session_state.get("model_physics_overrides", {})
+        if overrides:
+            qwen_input_parts.append(
+                f"JSON overrides: {json.dumps(overrides, indent=2)}")
+        last_analysis = st.session_state.get("last_query_analysis")
+        if last_analysis:
+            model_desc = getattr(last_analysis, "model_descriptions", {})
+            if model_desc:
+                qwen_input_parts.append(
+                    f"VLM figure descriptions: {json.dumps(model_desc)}")
+        qwen_input = ("\n\n".join(qwen_input_parts) if qwen_input_parts
+                      else "Extract FFT parameters for CoCrFeNi HEA.")
+        fft_params = extract_fft_parameters_with_qwen(qwen_input, fft_model)
+        if manual_vegard:
+            try:
+                fft_params["vegard_coefficients"] = json.loads(manual_vegard)
+            except json.JSONDecodeError:
+                pass
+        if manual_stiffness:
+            try:
+                fft_params["phase_stiffness_gpa"] = json.loads(manual_stiffness)
+            except json.JSONDecodeError:
+                pass
+    with st.sidebar.spinner("Building phase stiffness tensors..."):
+        phase_stiffness = build_phase_stiffness_tensor(fft_params)
+    with st.sidebar.spinner("Running FFT mechanical solver (Numba JIT)..."):
+        solver = get_fft_solver(grid_size=grid_size)
+        c_field, eta_field = _generate_synthetic_fields(fft_params, grid_size)
+        vegard_array = np.array(
+            [fft_params["vegard_coefficients"].get(e, 0.01)
+             for e in fft_params["components"]], dtype=np.float64)
+        c_ref = np.array(
+            [fft_params["reference_composition"].get(e, 0.25)
+             for e in fft_params["components"]], dtype=np.float64)
+        fft_results = solver.solve(c_field=c_field, eta_field=eta_field,
+                                   vegard_coeffs=vegard_array, c_ref=c_ref,
+                                   phase_stiffness=phase_stiffness)
+    st.session_state["fft_params"] = fft_params
+    st.session_state["fft_results"] = fft_results
+    st.session_state["fft_grid_size"] = grid_size
+    metrics.end_step(extra={"grid_size": grid_size,
+                            "n_components": fft_params["n_components"],
+                            "m_phases": fft_params["m_phases"]})
+    st.sidebar.success(
+        f"FFT inference complete!  "
+        f"Grid: {grid_size[0]}x{grid_size[1]}  |  "
+        f"Components: {fft_params['n_components']}  |  "
+        f"Phases: {fft_params['m_phases']}  |  "
+        f"Peak elastic energy: {fft_results['elastic_energy'].max():.2e} J/m^3")
+
 
 EDGE_COLOR_REGISTRY: Dict[RelationshipType, str] = {
     # --- Semantic / structural ---
@@ -1362,12 +2002,23 @@ class DomainOntology:
             synonyms={"pidt", "digital twin", "learning laser"},
             definition="Integrated data-driven and physics-driven models that quantitatively capture laser-microstructure dynamics.")
 
-        # === 7. Computational Models A-F ===
-        for name, key in MODEL_TO_CONCEPT_KEY.items():
-            physics = NUMERICAL_MODELS_PHYSICS[name]
-            self._add_concept(key, ConceptType.MODEL,
-                synonyms={name.lower(), f"{physics['beam_profile'].lower()} beam", f"{physics['material_system'].lower()}"},
-                definition=f"{name}: {physics['beam_profile']} beam on {physics['material_system']} ({physics['state']}). {physics['description']}")
+        # === 7. Computational Models (DYNAMIC — supports Model A, B, …, G, H, …) ===
+        # v6.5: Iterate over `get_dynamic_model_names()` so user-defined models
+        # added via `model_physics_overrides.json` are automatically registered
+        # as ontology concept nodes with their own synonyms and definitions.
+        for name in get_dynamic_model_names():
+            physics = get_model_physics(name)
+            key = name.lower().replace(" ", "_")
+            self._add_concept(
+                key, ConceptType.MODEL,
+                synonyms={name.lower(),
+                          f"{physics.get('beam_profile', 'Custom').lower()} beam",
+                          f"{physics.get('material_system', 'Custom').lower()}"},
+                definition=(f"{name}: {physics.get('beam_profile', 'Custom')} beam on "
+                            f"{physics.get('material_system', 'Custom')} "
+                            f"({physics.get('state', 'Custom')}). "
+                            f"{physics.get('description', '')}")
+            )
 
         # =====================================================================
         # v6.4 ADDITIVE EXTENSION — Three new QDWA pillars' seed concepts.
@@ -9206,7 +9857,7 @@ def merge_vlm_with_defaults(
     """
     import copy as _copy
     merged: Dict[str, Dict[str, Any]] = _copy.deepcopy(NUMERICAL_MODELS_PHYSICS)
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         v = vlm_descs.get(name) or {}
         if not v:
             merged[name]["_vlm_source"] = "hardcoded (VLM omitted)"
@@ -10057,7 +10708,7 @@ def build_physics_csv_dataframe(all_physics: Dict[str, Dict[str, Any]]) -> pd.Da
     Spatter Risk, Porosity Risk, Defect Risk Level.
     """
     rows = []
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         p = all_physics.get(name, {})
         # Derive defect risk level from spatter + porosity
         risk_rank = {"high": 2, "medium": 1, "low": 0}
@@ -10690,14 +11341,125 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     if theme is None:
         theme = THEME_PRESETS["Bright (Default)"]
 
-    st.header("Computational Models Physics (A–F)")
+    st.header("Computational Models Physics")
     st.caption(
-        "Canonical physics for the 6 manuscript models, layered on top of the "
-        "JSON ground-truth. Hardcoded values come from `NUMERICAL_MODELS_PHYSICS`; "
+        "Generic n-component, m-phase multiphysics phase-field framework for "
+        "laser-material interaction. Models A-F are pre-configured instances; "
+        "additional models are discovered dynamically from the sidebar JSON "
+        "uploader. The conceptual configurator below renders the governing "
+        "PDE set for any user-chosen n and m.")
+
+    # =====================================================================
+    # v6.5: CONCEPTUAL PHASE-FIELD PHYSICS CONFIGURATOR
+    # ---------------------------------------------------------------------
+    # Renders the generic multiphase-field governing equations (Cahn-Hilliard,
+    # Allen-Cahn, heat, Navier-Stokes, free energy) for user-chosen n and m.
+    # This is the conceptual layer that sits above the specific Models A-F
+    # instances — it shows the framework, not particular instantiations.
+    # =====================================================================
+    with st.expander("Conceptual Phase-Field Physics: m Phases & n Components",
+                     expanded=False):
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            n_components = st.number_input(
+                "Number of components (n)", min_value=1, max_value=10,
+                value=4, key="pf_n_components")
+        with col2:
+            m_phases = st.number_input(
+                "Number of phases (m)", min_value=1, max_value=10,
+                value=2, key="pf_m_phases")
+        with col3:
+            st.markdown("**System size**")
+            n_indep = max(1, n_components - 1)
+            st.markdown(
+                f"- Cahn-Hilliard: **{n_indep}**\n"
+                f"- Allen-Cahn: **{m_phases}**\n"
+                f"- Heat + NS: **2**\n"
+                f"- **Total PDEs: {n_indep + m_phases + 2}**")
+        render_equations_panel(int(n_components), int(m_phases))
+
+    # =====================================================================
+    # v6.5: FFT MECHANICAL SOLVER RESULTS PANEL
+    # ---------------------------------------------------------------------
+    # If the user has run the FFT solver (sidebar toggle + "Run FFT Inference"
+    # button), display the elastic energy, stress, eigenstrain, and stiffness
+    # heatmaps here, above the per-model instance table.
+    # =====================================================================
+    fft_results = st.session_state.get("fft_results")
+    fft_params = st.session_state.get("fft_params")
+    if (fft_results and fft_params
+            and st.session_state.get("enable_fft_solver", False)):
+        st.markdown("---")
+        st.markdown("### FFT Mechanical Solver Results")
+        st.caption(
+            f"Elastic energy computed via FFT (Numba JIT) for "
+            f"{fft_params['n_components']}-component, "
+            f"{fft_params['m_phases']}-phase system. "
+            f"Grid: {fft_results['elastic_energy'].shape}")
+        with st.expander("Extracted FFT Parameters", expanded=False):
+            st.json(fft_params)
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown("**Elastic Energy Density E_mech(x)**")
+            E_mech = fft_results["elastic_energy"]
+            fig_energy = px.imshow(
+                E_mech, color_continuous_scale="Viridis",
+                title="Elastic Energy Density (J/m^3)", aspect="auto")
+            fig_energy.update_layout(height=400)
+            st.plotly_chart(fig_energy, width="stretch")
+        with col2:
+            st.markdown("**Stress Component sigma_xx**")
+            stress_xx = fft_results["stress"][0, 0]
+            fig_stress = px.imshow(
+                stress_xx, color_continuous_scale="RdBu_r",
+                title="Normal Stress sigma_xx (Pa)", aspect="auto")
+            fig_stress.update_layout(height=400)
+            st.plotly_chart(fig_stress, width="stretch")
+        col3, col4 = st.columns(2)
+        with col3:
+            st.markdown("**Eigenstrain trace**")
+            eigen_trace = (fft_results["eigenstrain"][0, 0]
+                           + fft_results["eigenstrain"][1, 1])
+            fig_eigen = px.imshow(
+                eigen_trace, color_continuous_scale="Plasma",
+                title="Eigenstrain Trace", aspect="auto")
+            fig_eigen.update_layout(height=400)
+            st.plotly_chart(fig_eigen, width="stretch")
+        with col4:
+            st.markdown("**Stiffness C_1111(x)**")
+            stiff_1111 = fft_results["stiffness_field"][0, 0, 0, 0]
+            fig_stiff = px.imshow(
+                stiff_1111, color_continuous_scale="Cividis",
+                title="Stiffness Component (Pa)", aspect="auto")
+            fig_stiff.update_layout(height=400)
+            st.plotly_chart(fig_stiff, width="stretch")
+        sc1, sc2, sc3, sc4 = st.columns(4)
+        sc1.metric("Peak Elastic Energy", f"{E_mech.max():.2e} J/m^3")
+        sc2.metric("Mean Elastic Energy", f"{E_mech.mean():.2e} J/m^3")
+        sc3.metric("Peak Stress sigma_xx", f"{stress_xx.max():.2e} Pa")
+        sc4.metric("Grid Resolution", f"{E_mech.shape[0]}x{E_mech.shape[1]}")
+        exp_col1, exp_col2 = st.columns(2)
+        with exp_col1:
+            energy_df = pd.DataFrame(E_mech)
+            st.download_button(
+                "Download Elastic Energy (CSV)",
+                data=energy_df.to_csv().encode("utf-8"),
+                file_name="fft_elastic_energy.csv", mime="text/csv",
+                key="dl_fft_energy_csv")
+        with exp_col2:
+            st.download_button(
+                "Download FFT Parameters (JSON)",
+                data=json.dumps(fft_params, indent=2).encode("utf-8"),
+                file_name="fft_parameters.json", mime="application/json",
+                key="dl_fft_params_json")
+
+    st.markdown("---")
+    st.subheader(f"Pre-configured Instances ({len(get_dynamic_model_names())} models)")
+    st.caption(
+        "Each model is an instantiation of the generic m-phase, n-component "
+        "framework above. Hardcoded values come from `NUMERICAL_MODELS_PHYSICS`; "
         "the sidebar uploader (`model_physics_overrides.json`) overrides them "
-        "at runtime. Models span Gaussian/Flat-Top/Ring beams on Al-Si-Mg, Sn-Ag-Cu, "
-        "and HEA systems in solid and powder-bed states."
-    )
+        "at runtime and can add entirely new models (Model G, H, ...).")
 
     # --- v6.3.7/9: VLM-enrichment toggle -----------------------------------
     use_vlm = st.checkbox(
@@ -10796,7 +11558,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
 
     # --- Compact table ---
     table_rows = []
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         p = all_physics[name]
         risk_level = _defect_risk_level(p)
         table_rows.append({
@@ -10817,7 +11579,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
 
     # --- Full physics as expandable per-model cards ---
     st.markdown("### Detailed Physics per Model")
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         p = all_physics[name]
         with st.expander(f"{name} — {p.get('description', '')}", expanded=False):
             detail_rows = [{"Field": k, "Value": str(v)} for k, v in p.items() if k != "description"]
@@ -10838,7 +11600,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     ]
     # Normalize each metric to [0, 1] across the 6 models
     raw_values = {label: [] for _, label in radar_metrics}
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         p = all_physics[name]
         for field, label in radar_metrics:
             raw_values[label].append(float(p.get(field, 0.0)))
@@ -11885,7 +12647,7 @@ def _render_corrected_radar_chart(
         ("imc_thickness_nm", "IMC Thickness"),
     ]
     raw_values = {label: [] for _, label in radar_metrics}
-    for name in NUMERICAL_MODEL_NAMES:
+    for name in get_dynamic_model_names():
         p = all_physics[name]
         for field, label in radar_metrics:
             raw_values[label].append(float(p.get(field, 0.0)))
@@ -13032,6 +13794,53 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
                 "still see context-overflow warnings (uses more VRAM)."
             ),
         )
+
+    # === v6.5: FFT MECHANICAL SOLVER TOGGLE ================================
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("#### FFT Mechanical Solver (Numba JIT)")
+    st.sidebar.caption(
+        "Solve div(sigma)=0 via FFT for elastic energy feedback into "
+        "phase-field driving force. Uses Qwen to extract mechanical "
+        "parameters from your query / JSON / figures.")
+    enable_fft = st.sidebar.checkbox(
+        "Enable FFT Mechanical Solver", value=False,
+        key="enable_fft_solver",
+        help=("When enabled, the physics tab will show elastic energy, "
+              "stress, eigenstrain, and stiffness visualizations after "
+              "you click 'Run FFT Inference' below."))
+    if enable_fft:
+        if not NUMBA_AVAILABLE:
+            st.sidebar.warning("Numba not installed. Install with: pip install numba")
+        fft_model_options = ["qwen3:30b-a3b", "qwen3:32b", "qwen2.5:14b"]
+        available_fft_models = [m for m in fft_model_options
+                                if _ollama_has_model(m)]
+        if not available_fft_models:
+            st.sidebar.error(
+                "No Qwen models pulled. Run: ollama pull qwen3:30b-a3b")
+        else:
+            fft_model = st.sidebar.selectbox(
+                "Qwen model for parameter extraction:",
+                options=available_fft_models, index=0, key="fft_qwen_model")
+            fft_grid = st.sidebar.slider(
+                "FFT grid resolution:", min_value=64, max_value=512,
+                value=256, step=64, key="fft_grid_size")
+            with st.sidebar.expander("Manual FFT Parameters (Optional)"):
+                st.caption("Leave blank to let Qwen auto-extract.")
+                manual_vegard = st.text_input(
+                    "Vegard coefficients (JSON):", value="",
+                    key="fft_manual_vegard",
+                    placeholder='{"Co": 0.012, "Cr": 0.008, ...}')
+                manual_stiffness = st.text_input(
+                    "Phase stiffness (GPa, JSON):", value="",
+                    key="fft_manual_stiffness",
+                    placeholder='{"FCC": 200, "LIQUID": 0, ...}')
+            if st.sidebar.button("Run FFT Inference", type="primary",
+                                 key="fft_run_btn"):
+                _run_fft_inference_pipeline(
+                    fft_model=fft_model,
+                    grid_size=(fft_grid, fft_grid),
+                    manual_vegard=manual_vegard,
+                    manual_stiffness=manual_stiffness)
 
     # === v6.3: Multi-image + LaTeX/text + physics-JSON uploaders =========
     st.sidebar.markdown("#### 📎 Attach Context (Optional)")

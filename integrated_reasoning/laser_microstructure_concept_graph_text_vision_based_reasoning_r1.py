@@ -69,6 +69,7 @@ import gc
 import hashlib
 import functools
 import time
+import threading
 import io
 import base64
 import copy
@@ -2478,20 +2479,31 @@ class AdvancedConceptResolver:
         self.similarity_threshold = 0.85
         self.ontology_concepts_list: Optional[List[str]] = None
         self.ontology_embedding_matrix: Optional[np.ndarray] = None
+        # Lock protecting both caches under ThreadPoolExecutor (max_workers=4)
+        # in _process_single_row. Without it, the check-then-write pattern in
+        # resolve()/resolve_batch()/_embedding_match() races: two threads can
+        # compute the same embedding twice, or one thread's `del cache[k]`
+        # can run between another thread's `list(keys)` and `del cache[k]`,
+        # raising KeyError.
+        self._cache_lock = threading.Lock()
         self._precompute_ontology_embeddings()
 
     def _trim_embedding_cache(self) -> None:
         if len(self.embedding_cache) > self._cache_max:
-            keys = list(self.embedding_cache.keys())
-            for k in keys[:int(len(keys) * 0.3)]:
-                del self.embedding_cache[k]
+            with self._cache_lock:
+                keys = list(self.embedding_cache.keys())
+                for k in keys[:int(len(keys) * 0.3)]:
+                    # pop(k, None) silently no-ops if another thread already
+                    # evicted k while we were holding the snapshot.
+                    self.embedding_cache.pop(k, None)
             gc.collect()
 
     def _trim_resolution_cache(self) -> None:
         if len(self.resolution_cache) > self._cache_max * 4:
-            keys = list(self.resolution_cache.keys())
-            for k in keys[:int(len(keys) * 0.3)]:
-                del self.resolution_cache[k]
+            with self._cache_lock:
+                keys = list(self.resolution_cache.keys())
+                for k in keys[:int(len(keys) * 0.3)]:
+                    self.resolution_cache.pop(k, None)
 
     def _precompute_ontology_embeddings(self) -> None:
         concepts: List[str] = []
@@ -2540,29 +2552,39 @@ class AdvancedConceptResolver:
     ) -> Optional[str]:
         self._trim_resolution_cache()
         text_lower = text.lower().strip()
-        if text_lower in self.resolution_cache:
-            return self.resolution_cache[text_lower]
+
+        # Read under the lock so the check-then-write window is atomic;
+        # single dict reads are GIL-atomic in CPython, but the *pattern*
+        # ("if not cached: compute; write") is not.
+        with self._cache_lock:
+            cached = self.resolution_cache.get(text_lower)
+        if cached is not None:
+            return cached
 
         canonical = self.ontology.resolve_concept(text)
         if canonical:
-            self.resolution_cache[text_lower] = canonical
+            with self._cache_lock:
+                self.resolution_cache[text_lower] = canonical
             return canonical
 
         canonical = self._substring_match(text_lower)
         if canonical:
-            self.resolution_cache[text_lower] = canonical
+            with self._cache_lock:
+                self.resolution_cache[text_lower] = canonical
             return canonical
 
         if use_embedding and self.ontology_embedding_matrix.size > 0:
             canonical = self._embedding_match(text, context)
             if canonical:
-                self.resolution_cache[text_lower] = canonical
+                with self._cache_lock:
+                    self.resolution_cache[text_lower] = canonical
                 return canonical
 
         if context:
             canonical = self._context_disambiguation(text_lower, context)
             if canonical:
-                self.resolution_cache[text_lower] = canonical
+                with self._cache_lock:
+                    self.resolution_cache[text_lower] = canonical
                 return canonical
 
         return None
@@ -2576,17 +2598,21 @@ class AdvancedConceptResolver:
 
         for phrase in phrases:
             phrase_lower = phrase.lower().strip()
-            if phrase_lower in self.resolution_cache:
-                results[phrase] = self.resolution_cache[phrase_lower]
+            with self._cache_lock:
+                cached = self.resolution_cache.get(phrase_lower)
+            if cached is not None:
+                results[phrase] = cached
                 continue
             canonical = self.ontology.resolve_concept(phrase)
             if canonical:
-                self.resolution_cache[phrase_lower] = canonical
+                with self._cache_lock:
+                    self.resolution_cache[phrase_lower] = canonical
                 results[phrase] = canonical
                 continue
             sub_match = self._substring_match(phrase_lower)
             if sub_match:
-                self.resolution_cache[phrase_lower] = sub_match
+                with self._cache_lock:
+                    self.resolution_cache[phrase_lower] = sub_match
                 results[phrase] = sub_match
                 continue
             need_embedding.append(phrase)
@@ -2609,7 +2635,8 @@ class AdvancedConceptResolver:
             for idx, phrase in enumerate(need_embedding):
                 if best_scores[idx] > self.similarity_threshold:
                     canonical = self.ontology_concepts_list[best_indices[idx]]
-                    self.resolution_cache[phrase.lower().strip()] = canonical
+                    with self._cache_lock:
+                        self.resolution_cache[phrase.lower().strip()] = canonical
                     results[phrase] = canonical
                 else:
                     results[phrase] = None
@@ -2638,14 +2665,28 @@ class AdvancedConceptResolver:
             query_text = (
                 text if not context else f"{text} in context of {context}"
             )
-            if query_text not in self.embedding_cache:
+
+            # Cache lookup under the lock (microseconds). The expensive
+            # embed_model.encode() runs OUTSIDE the lock so throughput is
+            # unchanged; setdefault() then keeps the first writer's result
+            # and discards any duplicate computed by a racing thread.
+            with self._cache_lock:
+                cached = self.embedding_cache.get(query_text)
+
+            if cached is None:
                 with torch.no_grad():
-                    self.embedding_cache[query_text] = self.embed_model.encode(
+                    emb = self.embed_model.encode(
                         query_text,
                         show_progress_bar=False,
                         convert_to_numpy=True,
                     )
-            query_emb = self.embedding_cache[query_text]
+                with self._cache_lock:
+                    # Another thread may have populated this key while we
+                    # were encoding; keep whichever entry won the race.
+                    self.embedding_cache.setdefault(query_text, emb)
+                    cached = self.embedding_cache[query_text]
+
+            query_emb = cached
             sims = cosine_similarity(
                 [query_emb], self.ontology_embedding_matrix
             )[0]

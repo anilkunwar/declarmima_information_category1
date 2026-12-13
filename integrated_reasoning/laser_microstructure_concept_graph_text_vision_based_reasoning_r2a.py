@@ -576,6 +576,9 @@ _MT_WIDGET_DEFAULTS: Dict[str, Any] = {
 
     # --- v6.3.5: Hybrid physics similarity α (categorical weight) ---
     "qdwa_sim_alpha": 0.4,
+
+    # --- v6.3.7: QDWA bar chart major-marker padding (% of axis range) ---
+    "qdwa_major_padding_pct": 6,
 }
 
 
@@ -8162,6 +8165,7 @@ def render_qdwa_customization_panel() -> Dict[str, Any]:
             "qdwa_post_bar_text_pos",
             "qdwa_post_bar_text_size",
             "qdwa_sim_alpha",
+            "qdwa_major_padding_pct",
         ):
             st.session_state[k] = _MT_WIDGET_DEFAULTS[k]
 
@@ -8239,6 +8243,20 @@ def render_qdwa_customization_panel() -> Dict[str, Any]:
             help="Shorten or edit the query text that appears as the source node in Sankey diagrams for publication.",
         )
 
+        # --- NEW: Major-marker padding for the QDWA bar chart ---
+        st.markdown("**Bar Chart Major-Marker Padding**")
+        st.slider(
+            "Major-marker padding (% of axis)",
+            0, 20, 6,
+            key="qdwa_major_padding_pct",
+            help=(
+                "Horizontal offset of the ⭐ MAJOR annotation from the bar end, "
+                "expressed as a percentage of the x-axis range. 6% keeps the "
+                "marker clear of both the bar label and the y-axis text; "
+                "increase if the marker still clips on very long bars."
+            ),
+        )
+
         # --- Inline colormap preview (uses widget return value) ---
         preview_cmap = qdwa_cmap_selected
         colors = get_colormap_colors(preview_cmap.replace("_r", ""), 10)
@@ -8269,8 +8287,9 @@ def render_qdwa_customization_panel() -> Dict[str, Any]:
         "bar_text_position": st.session_state.get("qdwa_post_bar_text_pos", "outside"),
         "bar_text_size": st.session_state.get("qdwa_post_bar_text_size", 10),
         "sim_alpha": st.session_state.get("qdwa_sim_alpha", 0.4),
-        # --- NEW KEY ---
+        # --- NEW KEYS ---
         "sankey_query_label": st.session_state.get("qdwa_sankey_query_label", ""),
+        "major_padding_pct": st.session_state.get("qdwa_major_padding_pct", 6),
     }
 
 def apply_qdwa_pub_style(fig, is_axial=True, post_params=None):
@@ -8358,16 +8377,32 @@ def render_qdwa_bar(df: pd.DataFrame, scale: List[str], post_params: Dict[str, A
         hovertemplate="<b>%{y}</b><br>Weight: %{x:.4f}<extra></extra>",
     ))
     major_row = sorted_df[sorted_df["Is Major"]].iloc[0]
-    fig.add_annotation(x=major_row["Weight"], y=major_row["Short Name"], text="⭐ MAJOR",
-        showarrow=True, arrowhead=2, ax=40, ay=0,
-        font=dict(size=post_params.get("font_size", 11) + 2, color="#FFD700", family=post_params.get("font_family", "Inter, sans-serif")))
+    # Compute a padding offset = ~6% of the axis range so the marker
+    # never overlaps the bar end or the y-axis label.
+    x_max = max(sorted_df["Weight"]) * 1.50   # matches xaxis_range below
+    x_pad = x_max * (post_params.get("major_padding_pct", 6) / 100.0)
+    fig.add_annotation(
+        x=major_row["Weight"] + x_pad,          # ← push text BEYOND the bar end
+        y=major_row["Short Name"],
+        text="⭐ MAJOR",
+        showarrow=False,                        # ← cleaner; arrow was redundant
+        xanchor="left",                         # ← text grows to the right
+        yanchor="middle",
+        font=dict(size=post_params.get("font_size", 11) + 2,
+                  color="#FFD700",
+                  family=post_params.get("font_family", "Inter, sans-serif")),
+        bgcolor="rgba(0,0,0,0)",                # transparent background
+        bordercolor="#FFD700",
+        borderwidth=1,
+        borderpad=4,
+    )
     fig.update_layout(
         title=dict(
             text="QDWA Category Weights (Major Highlighted ⭐)",
             font=dict(size=post_params.get("title_size", 15), family=post_params.get("font_family", "Inter, sans-serif"))
         ),
         xaxis_title="Weight", 
-        xaxis_range=[0, max(sorted_df["Weight"]) * 1.35],
+        xaxis_range=[0, max(sorted_df["Weight"]) * 1.50],  # was 1.35 → more room
         height=300, 
         showlegend=False,
         font=dict(family=post_params.get("font_family", "Inter, sans-serif"), size=post_params.get("font_size", 11))

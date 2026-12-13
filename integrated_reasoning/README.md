@@ -14,3 +14,5 @@ Integrated Reasoning
 
 [![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v2.a-green)](https://laser-microstructure-concept-graph-text-vision-based-reasoning2a.streamlit.app/) (multimodal qwen4:35b performing the role of LLM and VLM, json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
 
+Category Name - Prototype I-VI.
+[![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v3.0-purple)](https://laser-microstructure-concept-graph-text-vision-based-reasoning3.streamlit.app/) (multimodal qwen4:35b performing the role of LLM and VLM, json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)

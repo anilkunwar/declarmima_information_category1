@@ -11398,31 +11398,25 @@ def render_radar_heatmap_style_panel(models: List[str]) -> Dict[str, Any]:
 def render_pub_radar_chart(df_physics: pd.DataFrame,
                            cfg: Dict[str, Any]) -> go.Figure:
     """Radar chart comparing the normalized physics profile of each model."""
-    metrics = ["S/L Ratio", "Solid %", "Max Length %", "Area %",
-               "Branches", "VM Stress (MPa)", "Time to Max (s)"]
+    # Laser-AM metrics instead of battery metrics
+    metrics = ["Irradiance (kW/cm2)", "Scan Speed (nm/ms)",
+               "Melt Pool Depth (nm)", "IMC Thickness (nm)"]
     df_norm = df_physics.copy()
     for m in metrics:
         vmin, vmax = float(df_physics[m].min()), float(df_physics[m].max())
         df_norm[m] = (df_physics[m].astype(float) - vmin) / (vmax - vmin) if vmax > vmin else 0.0
+
     fig = go.Figure()
     for _, row in df_norm.iterrows():
         r_vals = [float(row[m]) for m in metrics] + [float(row[metrics[0]])]
         fig.add_trace(go.Scatterpolar(
-            r=r_vals,
-            theta=metrics + [metrics[0]],
-            fill="toself",
-            name=str(row["Model"]),
-            opacity=0.6,
-            line=dict(width=cfg["line_width"]),
+            r=r_vals, theta=metrics + [metrics[0]], fill="toself",
+            name=str(row["Model"]), opacity=0.6, line=dict(width=cfg["line_width"]),
         ))
     fig.update_layout(
-        polar=dict(
-            radialaxis=dict(visible=True, range=[0, 1.1],
-                            tickfont=dict(size=max(8, cfg["font_size"] - 1))),
-            angularaxis=dict(
-                tickfont=dict(family=cfg["font_family"], size=cfg["font_size"]),
-            ),
-        ),
+        polar=dict(radialaxis=dict(visible=True, range=[0, 1.1],
+                                   tickfont=dict(size=max(8, cfg["font_size"] - 1))),
+                   angularaxis=dict(tickfont=dict(family=cfg["font_family"], size=cfg["font_size"]))),
         showlegend=True,
     )
     return fig
@@ -11431,20 +11425,15 @@ def render_pub_radar_chart(df_physics: pd.DataFrame,
 def render_pub_grouped_bar(df_physics: pd.DataFrame,
                            cfg: Dict[str, Any]) -> go.Figure:
     """Grouped bar chart comparing absolute physics metrics across models."""
-    metrics_to_plot = ["Max Length %", "Area %", "VM Stress (MPa)", "Branches"]
+    metrics_to_plot = ["Irradiance (kW/cm2)", "Scan Speed (nm/ms)",
+                       "Melt Pool Depth (nm)", "IMC Thickness (nm)"]
     fig = go.Figure()
     for metric in metrics_to_plot:
         fig.add_trace(go.Bar(
-            x=df_physics["Model"],
-            y=df_physics[metric].astype(float),
-            name=metric,
-            text=df_physics[metric].astype(float).round(1),
-            textposition="auto",
+            x=df_physics["Model"], y=df_physics[metric].astype(float),
+            name=metric, text=df_physics[metric].astype(float).round(1), textposition="auto",
         ))
-    fig.update_layout(
-        barmode="group",
-        yaxis_title="Value",
-    )
+    fig.update_layout(barmode="group", yaxis_title="Value")
     return fig
 
 
@@ -11508,61 +11497,45 @@ def render_pub_similarity_network(df_sim: pd.DataFrame,
 
 def render_pub_sunburst(df_physics: pd.DataFrame,
                         cfg: Dict[str, Any]) -> go.Figure:
-    """Sunburst hierarchy: Root → Geometry → Model, sized by VM Stress."""
-    geometries = df_physics["Geometry"].tolist()
+    """Sunburst hierarchy: Root → Beam Profile → Model, sized by Melt Pool Depth."""
+    beam_profiles = df_physics["Beam Profile"].tolist()
     models = df_physics["Model"].tolist()
-    vm_stress = df_physics["VM Stress (MPa)"].astype(float).tolist()
-    max_len = df_physics["Max Length %"].astype(float).tolist()
-    # Build labels and parents
-    labels = ["Root"] + list(dict.fromkeys(geometries)) + models
-    parents = [""] + ["Root"] * len(dict.fromkeys(geometries)) + geometries
-    values = [0.0] + [0.0] * len(dict.fromkeys(geometries)) + vm_stress
+    pool_depth = df_physics["Melt Pool Depth (nm)"].astype(float).tolist()
+
+    labels = ["Root"] + list(dict.fromkeys(beam_profiles)) + models
+    parents = [""] + ["Root"] * len(dict.fromkeys(beam_profiles)) + beam_profiles
+    values = [0.0] + [0.0] * len(dict.fromkeys(beam_profiles)) + pool_depth
+
     fig = go.Figure(go.Sunburst(
-        labels=labels,
-        parents=parents,
-        values=values,
-        branchvalues="total",
+        labels=labels, parents=parents, values=values, branchvalues="total",
         textfont=dict(family=cfg["font_family"], size=cfg["font_size"]),
     ))
-    fig.update_layout(
-        font=dict(family=cfg["font_family"], size=cfg["font_size"]),
-        width=cfg["width"], height=cfg["height"],
-    )
+    fig.update_layout(font=dict(family=cfg["font_family"], size=cfg["font_size"]),
+                      width=cfg["width"], height=cfg["height"])
     return fig
 
 
 def render_pub_sankey(df_physics: pd.DataFrame,
                       cfg: Dict[str, Any]) -> go.Figure:
-    """Sankey diagram: Model → Side Branch Suppression Level."""
+    """Sankey diagram: Model → Defect Risk Level."""
     models = df_physics["Model"].tolist()
-    supp_levels = df_physics["Side Branch Suppression"].tolist()
-    vm_stress = df_physics["VM Stress (MPa)"].astype(float).tolist()
-    # Unique labels: models + suppression levels
-    supp_unique = sorted(set(supp_levels))
-    labels = models + supp_unique
-    # Build links: each model → its suppression level
+    risk_levels = df_physics["Defect Risk Level"].tolist()
+    pool_depth = df_physics["Melt Pool Depth (nm)"].astype(float).tolist()
+
+    risk_unique = sorted(set(risk_levels))
+    labels = models + risk_unique
     source, target, value = [], [], []
-    for i, (m, s) in enumerate(zip(models, supp_levels)):
-        source.append(i)  # model index
-        target.append(len(models) + supp_unique.index(s))  # supp index
-        value.append(vm_stress[i])  # weight by VM stress
+    for i, (m, s) in enumerate(zip(models, risk_levels)):
+        source.append(i)
+        target.append(len(models) + risk_unique.index(s))
+        value.append(pool_depth[i])  # weight by Melt Pool Depth
+
     fig = go.Figure(go.Sankey(
-        node=dict(
-            label=labels,
-            pad=15,
-            thickness=20,
-            line=dict(color="black", width=0.5),
-        ),
-        link=dict(
-            source=source,
-            target=target,
-            value=value,
-        ),
+        node=dict(label=labels, pad=15, thickness=20, line=dict(color="black", width=0.5)),
+        link=dict(source=source, target=target, value=value),
     ))
-    fig.update_layout(
-        font=dict(family=cfg["font_family"], size=cfg["font_size"]),
-        width=cfg["width"], height=cfg["height"],
-    )
+    fig.update_layout(font=dict(family=cfg["font_family"], size=cfg["font_size"]),
+                      width=cfg["width"], height=cfg["height"])
     return fig
 
 
@@ -11572,24 +11545,19 @@ def render_pub_sankey(df_physics: pd.DataFrame,
 def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) -> None:
     """Render the 6 models' physics as an editable table + radar chart.
 
-    v6.3.3 FIX:
-      * VM stress field name corrected from `von_mises_stress_peak_mpa` (which
-        doesn't exist in the dict) to `von_mises_stress_peak_gpa` with proper
-        GPa→MPa conversion (×1000).
-      * Side branch suppression now reported as High/Medium/Low level based on
-        branch_count + side_branch_suppressed flag, instead of Yes/No.
-      * S/L Ratio column shows the actual ratio (e.g. "4:1", "2:3") rather
-        than the float value with ":1" appended.
-      * Radar chart field name also fixed to use GPa field.
-      * Caption corrected (was "A–C use S/L=4:1; D–F use S/L=1:1" — wrong).
-
-    v6.3.7 ADD:
+    v6.3.7 (Laser-AM aligned):
+      * Radar chart uses 4 laser-AM metrics (Irradiance, Scan Speed,
+        Melt Pool Depth, IMC Thickness) — all fields that exist in
+        NUMERICAL_MODELS_PHYSICS.
+      * Defect risk level derived from spatter_risk + porosity_risk
+        (3-level ordinal: High / Medium / Low).
       * Toggle to merge VLM-extracted observations from the sidebar analysis
         into the physics dict.  When enabled, the table and similarity
         matrices reflect what the VLM saw in the uploaded figures (e.g.
-        stress values, S/L ratios, geometry types), so a 7B vs 30B VLM
-        will produce measurably different similarity scores.  Falls back
-        to hardcoded physics when no VLM analysis has run.
+        beam profile, material system, melt pool depth, IMC thickness,
+        defect risk), so a 7B vs 30B VLM will produce measurably
+        different similarity scores.  Falls back to hardcoded physics
+        when no VLM analysis has run.
     """
     if theme is None:
         theme = THEME_PRESETS["Bright (Default)"]
@@ -11843,8 +11811,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
 
     # --- Radar chart comparing the 6 models on normalized key metrics ---
     st.markdown("### Normalized Model Comparison (Radar)")
-    # v6.3.3 FIX: field name corrected to von_mises_stress_peak_gpa
-    # (was von_mises_stress_peak_mpa which doesn't exist → all zeros)
+    # Laser-AM metrics: Irradiance, Scan Speed, Melt Pool Depth, IMC Thickness
     radar_metrics = [
         ("laser_irradiance_kw_cm2", "Irradiance"),
         ("scan_speed_nm_ms", "Scan Speed"),
@@ -11938,8 +11905,8 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     st.caption(
         f"Block-wise hybrid similarity: **(1−α)·S_numeric + α·S_categorical** "
         f"with α={alpha:.2f}. The numeric block uses Min-Max-normalized cosine "
-        f"on 6 quantitative features (S/L, solid %, length, area, VM stress, "
-        f"time). The categorical block uses one-hot beam profile ⊕ ordinal "
+        f"on 4 quantitative features (Irradiance, Scan Speed, Melt Pool Depth, "
+        f"IMC Thickness). The categorical block uses one-hot beam profile ⊕ ordinal "
         f"defect-risk level. Adjust α in the QDWA customization panel above."
     )
     assoc_df = compute_physics_based_model_association(all_physics)
@@ -11959,20 +11926,20 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     if _has_vlm_obs:
         st.caption(
             "Block-wise hybrid similarity. **Left**: numeric physics "
-            "(S/L, solid %, length, area, VM stress, time). **Center-left**: "
+            "(Irradiance, Scan Speed, Melt Pool Depth, IMC Thickness). **Center-left**: "
             "structural (categorical) — 1.0 if same beam profile + defect-risk "
-            "level. **Center-right**: VLM-extracted observations (geometry, "
-            "S/L, stress, length, area, suppression). **Right**: convex "
+            "level. **Center-right**: VLM-extracted observations (beam profile, "
+            "material system, state, melt pool depth, IMC thickness, defect risk). **Right**: convex "
             "blend. The VLM panel is the only one that changes when you swap "
             "a 7B for a 30B VLM and re-run the sidebar analysis."
         )
     else:
         st.caption(
-            "Left: numeric physics similarity (S/L, solid %, length, area, "
-            "VM stress, time). Center: structural (categorical) similarity "
+            "Left: numeric physics similarity (Irradiance, Scan Speed, Melt Pool Depth, "
+            "IMC Thickness). Center: structural (categorical) similarity "
             "— 1.0 if same beam profile + defect-risk level, 0.0 otherwise. "
             "Right: combined score. The block structure in the center panel "
-            "reveals that Models A↔D, B↔E, C↔F share the same geometry type. "
+            "reveals that Models A↔D, B↔E, C↔F share the same beam profile type. "
             "Enable the VLM toggle above (after running the sidebar VLM "
             "analysis on uploaded figures) to add a 4th VLM-derived panel."
         )
@@ -12089,8 +12056,8 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
         "alike pairs that the numeric block missed). Blue cells: categorical "
         "features **decrease** similarity (structurally-different pairs that "
         "happen to be numerically close). This is the scientifically "
-        "informative plot — it's where 'same physics, different geometry' "
-        "and 'same geometry, different physics' become visible."
+        "informative plot — it's where 'same physics, different beam profile' "
+        "and 'same beam profile, different physics' become visible."
     )
     diff_matrix = (blocks["combined"] - blocks["numeric"]).values
     fig_diff = px.imshow(
@@ -12151,8 +12118,8 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
         ["Radar Chart (Normalized Profile)",
          "Grouped Bar Chart (Absolute Values)",
          "Similarity Network (Top Match)",
-         "Sunburst Hierarchy (Geometry → Model)",
-         "Sankey Diagram (Model → Suppression)"],
+         "Sunburst Hierarchy (Beam Profile → Model)",  # Updated
+         "Sankey Diagram (Model → Defect Risk)"],      # Updated
         key="pub_viz_select",
     )
     if viz_choice.startswith("Radar"):
@@ -12184,8 +12151,8 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
 # v6.3.3 — PHYSICS-BASED MODEL ASSOCIATION
 # ----------------------------------------------------------------------------
 # Computes similarity between models based on their numerical physics
-# parameters (S/L ratio, solid fraction, microstructure length, area, branch count,
-# VM stress, time to max length) rather than abstract text embeddings.
+# parameters (laser irradiance, scan speed, melt pool depth, IMC thickness)
+# rather than abstract text embeddings.
 # ============================================================================
 # ============================================================================
 # v6.3.5 — HYBRID PHYSICS SIMILARITY (block-wise numeric + categorical)
@@ -12207,10 +12174,11 @@ _HYBRID_NUMERIC_FEATURES: List[str] = [
     "melt_pool_depth_nm",
     "imc_thickness_nm",
 ]
-# NOTE: branch_count is NOT in the numeric block — it's captured via the
-# ordinal side_branch_level in the categorical block to avoid double-counting.
+# NOTE: categorical features (beam_profile, defect_risk_level) are NOT in
+# the numeric block — they're captured via one-hot + ordinal encoding in the
+# categorical block to avoid double-counting.
 
-# 3-level ordinal collapse of side_branch_suppressed + branch_count
+# 3-level ordinal collapse of spatter_risk + porosity_risk → defect_risk_level
 _RISK_ORDINAL = {"High": 1.0, "Medium": 0.5, "Low": 0.0}
 
 
@@ -12254,8 +12222,9 @@ def physics_similarity_hybrid(
     """Block-wise hybrid similarity: numeric ⊕ categorical ⊕ VLM.
 
     v6.3.7: Added a third similarity block derived from VLM-extracted
-    observations (``vlm_geometry``, ``vlm_sl_ratio``, ``vlm_stress_mpa``,
-    ``vlm_length_pct``, ``vlm_area_pct``, ``vlm_suppression_level``).  When
+    laser-AM observations (``vlm_beam_profile``, ``vlm_material_system``,
+    ``vlm_state``, ``vlm_melt_pool_depth_nm``, ``vlm_imc_thickness_nm``,
+    ``vlm_spatter_risk``, ``vlm_porosity_risk``).  When
     the VLM has not run (or produced no observations), the VLM block is the
     zero matrix and the convex blend degenerates to the previous 2-block
     behaviour — i.e. this change is fully backward compatible.
@@ -12313,44 +12282,45 @@ def physics_similarity_hybrid(
     Xcat = np.hstack([geom_onehot, sb])
     Scat = _cosine_matrix(Xcat)
 
-    # --- VLM block (NEW; v6.3.7) ---
-    # Build a 10-dim feature vector per model from VLM-extracted fields.
+    # --- VLM block (Laser-AM Adapted) ---
+    # Build a 10-dim feature vector per model from VLM-extracted laser-AM
+    # fields.  Replaces the previous battery-specific feature extraction
+    # (vlm_sl_ratio, vlm_stress_mpa, vlm_geometry, vlm_suppression_level)
+    # which was inherited from the Li-ion dendrite template and no longer
+    # matches the laser-AM physics dict keys produced by
+    # `_parse_vlm_model_descriptions`.
+    #
     # The block is meaningful only when at least one model carries a
     # non-zero VLM observation; otherwise we leave it as zeros and
     # redistribute the vlm_weight to the other two blocks.
-    #
-    # v6.3.7 fix: the 10th feature is the "Low-suppression indicator"
-    # (`0.0 if supp == "Low" else 1.0`).  When the VLM has not run, the
-    # parser stores `None`, which makes every row evaluate to `1.0` on
-    # this feature — a false-positive "VLM signal".  To avoid that, we
-    # explicitly check `supp is not None` so a missing observation stays
-    # at 0.0 (which means "we don't know") instead of being mis-encoded
-    # as "High-suppression default" (which would silently inflate the
-    # VLM block even when the sidebar VLM has not run).
     vlm_features: List[List[float]] = []
     for m in names:
         p = model_physics[m]
-        # Defensive `or 0.0` — VLM parser stores None when extraction fails
-        sl = p.get("vlm_sl_ratio") or 0.0
-        stress = p.get("vlm_stress_mpa") or 0.0
-        length = p.get("vlm_length_pct") or 0.0
-        area = p.get("vlm_area_pct") or 0.0
-        geom = p.get("vlm_geometry")
-        supp = p.get("vlm_suppression_level")
+        beam = p.get("vlm_beam_profile")
+        mat = p.get("vlm_material_system")
+        state = p.get("vlm_state")
+        depth = p.get("vlm_melt_pool_depth_nm") or 0.0
+        imc = p.get("vlm_imc_thickness_nm") or 0.0
+        spatter = p.get("vlm_spatter_risk")
+        porosity = p.get("vlm_porosity_risk")
+
+        # Derive defect risk from spatter/porosity if available
+        _rank = {"high": 2, "medium": 1, "low": 0}
+        spatter_score = _rank.get(str(spatter).lower(), 0) if spatter is not None else 0
+        porosity_score = _rank.get(str(porosity).lower(), 0) if porosity is not None else 0
+        defect_score = spatter_score + porosity_score
+
         vlm_features.append([
-            1.0 if geom == "boundary_layer" else 0.0,
-            1.0 if geom == "alternating_layers" else 0.0,
-            1.0 if geom == "central_layer" else 0.0,
-            float(sl),
-            float(stress) / 100.0,    # normalize MPa to ~[0,1]
-            float(length) / 100.0,
-            float(area) / 10.0,
-            1.0 if supp == "High" else 0.0,
-            0.5 if supp == "Medium" else 0.0,
-            # Only encode "not Low" when the VLM actually supplied a
-            # suppression label; otherwise leave at 0.0 so a missing
-            # observation does not pollute the VLM block.
-            1.0 if (supp is not None and supp != "Low") else 0.0,
+            1.0 if beam == "Gaussian" else 0.0,
+            1.0 if beam == "Flat-Top" else 0.0,
+            1.0 if beam == "Ring" else 0.0,
+            1.0 if mat == "Al-Si-Mg" else 0.0,
+            1.0 if mat == "Sn-Ag-Cu" else 0.0,
+            1.0 if mat == "High Entropy Alloy" else 0.0,
+            1.0 if state == "Powder" else 0.0,
+            float(depth) / 250.0,    # normalize nm to ~[0,1]
+            float(imc) / 400.0,      # normalize nm to ~[0,1]
+            float(defect_score) / 4.0  # normalize defect score to ~[0,1]
         ])
     Xvlm = np.array(vlm_features, dtype=float)
     has_vlm_signal = bool(Xvlm.sum() > 0)
@@ -12876,7 +12846,7 @@ def render_numerical_model_physics_qa(theme: Optional[Dict[str, Any]] = None) ->
         st.dataframe(assoc_df, width="stretch", hide_index=True)
 
         # Show corrected radar chart
-        st.markdown("### 📊 Model Comparison Radar (Corrected VM Stress)")
+        st.markdown("### 📊 Model Comparison Radar (Laser-AM Physics)")
         _render_corrected_radar_chart(all_physics, theme)
 
         # Unload button (frees VRAM for HF models; Ollama manages its own
@@ -12930,7 +12900,7 @@ def _render_corrected_radar_chart(
             angularaxis=dict(tickfont=dict(size=11)),
         ),
         showlegend=True,
-        title="6-Model Normalized Physics (VM Stress corrected: GPa field)",
+        title="6-Model Normalized Laser-AM Physics",  # Removed "VM Stress corrected"
         paper_bgcolor=theme.get("plotly_paper", "#ffffff"),
         font_color=theme.get("font", "#000000"),
         height=480,

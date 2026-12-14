@@ -1,1 +1,4 @@
-
+plotly
+numpy
+streamlit
+matplotlib

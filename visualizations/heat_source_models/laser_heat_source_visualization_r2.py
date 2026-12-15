@@ -1,9 +1,9 @@
 """
 Laser Heat Source Visualization Toolkit  —  Tabs + Stacked view
 ================================================================
-* Tab 1  Visualization  -> stacked overlay (all selected models in one figure)
-                           + summed surface (element-wise SigmaQ) + formulae
-* Tab 2  Customization  -> palette, view options, shared & per-model sliders
+* Tab 1  Visualization  -> multi-panel grid (one 3D scene per selected model)
+                           + optional summed surface (element-wise SigmaQ) + formulae
+* Tab 2  Customization  -> palette, layout, scale and per-model parameters
 
 All compute functions use a unified make_grid(200) so every Q array shares the
 same shape and can be overlaid / summed element-wise.
@@ -20,6 +20,7 @@ import math
 
 import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 # --------------------------------------------------------------------------- #
@@ -54,32 +55,140 @@ def make_grid(n=200):
     return np.meshgrid(x, y)
 
 
-def build_overlay_fig(model_Q, show_colorscale, show_axes, eye=None):
-    """One figure, one semi-transparent surface trace per selected model."""
+def build_comparison_fig(
+    model_Q,
+    models_per_row=3,
+    shared_scale=True,
+    show_axes=True,
+    show_colorbar=True,
+    eye=None,
+):
+    """
+    Arrange each selected heat-source model in its own 3D scene.
+
+    shared_scale=True applies one common colour and z-axis range to all
+    panels, allowing direct comparison of absolute intensity. With
+    shared_scale=False, each panel is autoscaled to emphasise its own shape.
+    """
+    if not model_Q:
+        return go.Figure()
+
     if eye is None:
         eye = dict(x=1.5, y=1.5, z=1.5)
-    fig = go.Figure()
-    for i, (name, (Q, x, y)) in enumerate(model_Q.items()):
-        cs = OVERLAY_CMAPS[i % len(OVERLAY_CMAPS)]
-        first = (i == 0)
-        fig.add_trace(go.Surface(
-            z=Q, x=x, y=y, name=TITLES[name],
-            colorscale=cs, opacity=0.55,
-            showscale=(show_colorscale and first),
-            colorbar=dict(title=r'Q [W/m^2]', len=0.5, thickness=18) if first else None,
-        ))
-    scene = (
-        dict(xaxis_title='X', yaxis_title='Y', zaxis_title='Intensity')
-        if show_axes else
-        dict(xaxis=dict(title='', showticklabels=False),
-             yaxis=dict(title='', showticklabels=False),
-             zaxis=dict(title='', showticklabels=False))
+
+    n_models = len(model_Q)
+    cols = min(max(1, int(models_per_row)), n_models)
+    rows = math.ceil(n_models / cols)
+
+    fig = make_subplots(
+        rows=rows,
+        cols=cols,
+        specs=[
+            [{"type": "surface"} for _ in range(cols)]
+            for _ in range(rows)
+        ],
+        subplot_titles=[TITLES[name] for name in model_Q],
+        horizontal_spacing=0.035,
+        vertical_spacing=0.10,
     )
+
+    if shared_scale:
+        z_min = min(float(np.nanmin(Q)) for Q, _, _ in model_Q.values())
+        z_max = max(float(np.nanmax(Q)) for Q, _, _ in model_Q.values())
+        if np.isclose(z_min, z_max):
+            z_max = z_min + 1.0
+    else:
+        z_min = z_max = None
+
+    for index, (name, (Q, x, y)) in enumerate(model_Q.items()):
+        row = index // cols + 1
+        col = index % cols + 1
+
+        surface_args = dict(
+            x=x,
+            y=y,
+            z=Q,
+            name=TITLES[name],
+            colorscale="Turbo",
+            showscale=False,
+            showlegend=False,
+            hovertemplate=(
+                "X: %{x:.2e} m<br>"
+                "Y: %{y:.2e} m<br>"
+                "Q: %{z:.3e} W/m²"
+                f"<extra>{TITLES[name]}</extra>"
+            ),
+        )
+
+        if shared_scale:
+            surface_args.update(cmin=z_min, cmax=z_max)
+
+        fig.add_trace(go.Surface(**surface_args), row=row, col=col)
+
+        scene_name = "scene" if index == 0 else f"scene{index + 1}"
+        axis_common = dict(
+            showbackground=True,
+            backgroundcolor="rgba(245,245,245,0.35)",
+            gridcolor="rgba(120,120,120,0.25)",
+            zerolinecolor="rgba(120,120,120,0.35)",
+        )
+        axis_visibility = dict(
+            showticklabels=show_axes,
+            title_text="",
+        )
+        fig.update_layout(**{
+            scene_name: dict(
+                xaxis=dict(
+                    title="X (m)" if show_axes else "",
+                    showticklabels=show_axes,
+                    **axis_common,
+                ),
+                yaxis=dict(
+                    title="Y (m)" if show_axes else "",
+                    showticklabels=show_axes,
+                    **axis_common,
+                ),
+                zaxis=dict(
+                    title="Q (W/m²)" if show_axes else "",
+                    showticklabels=show_axes,
+                    **axis_common,
+                ),
+                camera=dict(eye=eye),
+                aspectmode="cube",
+            )
+        })
+
+        if shared_scale:
+            fig.update_scenes(
+                row=row,
+                col=col,
+                zaxis=dict(range=[z_min, z_max]),
+            )
+
+    # A single colour bar belongs to the first real panel. All panels use
+    # identical cmin/cmax values when shared_scale=True.
+    if shared_scale and show_colorbar:
+        fig.data[0].showscale = True
+        fig.data[0].colorbar = dict(
+            title="Q (W/m²)",
+            thickness=14,
+            len=0.65,
+        )
+
     fig.update_layout(
-        scene_camera=dict(eye=eye), scene=scene,
-        width=1100, height=700, margin=dict(l=0, r=0, t=40, b=0),
-        legend=dict(orientation='h', yanchor='bottom', y=1.02,
-                    xanchor='right', x=1),
+        height=max(430, 390 * rows),
+        autosize=True,
+        margin=dict(l=5, r=35, t=65, b=5),
+        showlegend=False,
+        title=dict(
+            text=(
+                "Multi-panel heat-source comparison"
+                + (" — common intensity scale" if shared_scale
+                   else " — independently scaled panels")
+            ),
+            x=0.01,
+            xanchor="left",
+        ),
     )
     return fig
 
@@ -301,8 +410,32 @@ def main():
                 selected = list(PALETTE)
         with c3:
             cmap = st.selectbox("Colormap (for summed plot)", CMAPS, index=6)
-            show_colorscale = st.checkbox("Show colorbar", value=True)
+            show_colorscale = st.checkbox("Show shared colour bar", value=True)
             show_axes = st.checkbox("Show axis labels", value=True)
+
+        st.header("Comparison layout")
+        layout_c1, layout_c2, layout_c3 = st.columns(3)
+        with layout_c1:
+            models_per_row = st.select_slider(
+                "Models per row", options=[1, 2, 3, 4], value=3
+            )
+        with layout_c2:
+            shared_scale = st.checkbox(
+                "Use a common intensity scale", value=True,
+                help=(
+                    "A common scale supports quantitative comparison of "
+                    "absolute intensity. Disable it to autoscale each panel "
+                    "and compare spatial profiles."
+                ),
+            )
+        with layout_c3:
+            show_sum_plot = st.checkbox(
+                "Show optional summed surface (SigmaQ)", value=False,
+                help=(
+                    "Displays the element-wise sum of the selected model "
+                    "fields as a separate surface."
+                ),
+            )
 
         st.header("Shared parameters")
         s1, s2, s3, s4, s5 = st.columns(5)
@@ -413,18 +546,46 @@ def main():
                     A_eff, v['C1'], v['C2'], v['a0'], v['a1'])
             model_Q[model] = (Q, x, y)
 
-        # ---- stacked overlay (one figure, all selected models) ------------
-        st.subheader("Stacked overlay - all selected models in one view")
-        fig_overlay = build_overlay_fig(model_Q, show_colorscale, show_axes)
-        st.plotly_chart(fig_overlay, width='stretch')
+        # ---- multi-panel comparison: one independent 3D scene per model -
+        st.subheader("Multi-panel comparison")
+        st.caption(
+            f"{len(model_Q)} model(s) displayed in a grid with "
+            f"{models_per_row} model(s) per row."
+        )
+        if not shared_scale:
+            st.info(
+                "Each panel is independently autoscaled. This is useful for "
+                "comparing spatial profiles, but the apparent heights and "
+                "colours should not be used to compare absolute intensities."
+            )
+        fig_comparison = build_comparison_fig(
+            model_Q=model_Q,
+            models_per_row=models_per_row,
+            shared_scale=shared_scale,
+            show_axes=show_axes,
+            show_colorbar=show_colorscale,
+        )
+        st.plotly_chart(
+            fig_comparison,
+            width="stretch",
+            config={"responsive": True, "displaylogo": False},
+        )
 
-        # ---- summed surface ----------------------------------------------
-        Q_sum = np.sum([Q for Q, _, _ in model_Q.values()], axis=0)
-        _, x0, y0 = next(iter(model_Q.values()))
-        st.subheader("Summed heat input  SigmaQ")
-        st.metric("Peak SigmaQ [W/m^2]", f"{np.max(Q_sum):.3e}")
-        fig_sum = build_sum_fig(Q_sum, x0, y0, cmap, show_colorscale, show_axes)
-        st.plotly_chart(fig_sum, width='stretch')
+        # ---- optional summed surface -------------------------------------
+        if show_sum_plot:
+            Q_sum = np.sum([Q for Q, _, _ in model_Q.values()], axis=0)
+            _, x0, y0 = next(iter(model_Q.values()))
+            st.subheader("Summed heat input (SigmaQ)")
+            st.metric("Peak SigmaQ [W/m²]", f"{np.max(Q_sum):.3e}")
+            st.caption(
+                "This is an element-wise sum of the selected model fields; "
+                "it is physically meaningful only when the selected fields "
+                "represent additive contributions."
+            )
+            fig_sum = build_sum_fig(
+                Q_sum, x0, y0, cmap, show_colorscale, show_axes
+            )
+            st.plotly_chart(fig_sum, width="stretch")
 
         # ---- combined formulae note --------------------------------------
         st.markdown("---")

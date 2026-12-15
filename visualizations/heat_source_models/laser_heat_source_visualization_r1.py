@@ -1,24 +1,16 @@
 """
-Laser Heat Source Visualization Toolkit
-=======================================
-Unified Streamlit app that places every laser heat-source model into a single
-selectable *palette*, with global toggles for the colorscale (colorbar) and the
-axis labels.
+Laser Heat Source Visualization Toolkit  —  Palette / Toggle view
+=================================================================
+A single Streamlit app that puts every laser heat-source model into a
+multi-select *palette*, renders any subset of them side-by-side in a
+responsive grid, and collects all their formulae into one combined note.
 
 Run with:
     streamlit run Laser_Heat_Source_Visualization.py
 
-Models included (palette):
-    1. Gaussian
-    2. Super Gaussian (Flat Top)
-    3. Ring
-    4. Bessel
-    5. Double Ellipsoid
-    6. Torus
-    7. Gaussian (Real)
-    8. Super Gaussian (Real)
-    9. Ring (Real)
-   10. Bessel (Real)
+Models in the palette:
+    Gaussian, Super Gaussian (Flat Top), Ring, Bessel, Double Ellipsoid, Torus
+    Gaussian (Real), Super Gaussian (Real), Ring (Real), Bessel (Real)
 """
 
 import math
@@ -28,7 +20,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 # --------------------------------------------------------------------------- #
-#  Common colormap palette
+#  Constants
 # --------------------------------------------------------------------------- #
 CMAPS = [
     'balance', 'bluered', 'hsv', 'jet', 'picnic', 'portland',
@@ -36,16 +28,9 @@ CMAPS = [
 ]
 
 PALETTE = [
-    'Gaussian',
-    'Super Gaussian (Flat Top)',
-    'Ring',
-    'Bessel',
-    'Double Ellipsoid',
-    'Torus',
-    'Gaussian (Real)',
-    'Super Gaussian (Real)',
-    'Ring (Real)',
-    'Bessel (Real)',
+    'Gaussian', 'Super Gaussian (Flat Top)', 'Ring', 'Bessel',
+    'Double Ellipsoid', 'Torus',
+    'Gaussian (Real)', 'Super Gaussian (Real)', 'Ring (Real)', 'Bessel (Real)',
 ]
 
 TITLES = {
@@ -72,16 +57,13 @@ def make_grid(n):
 
 
 def build_surface_fig(Q, x, y, cmap_name, show_colorscale, show_axes_labels, eye=None):
-    """Build a Plotly 3D surface with optional colorbar and axis labels."""
+    """Compact 3-D surface sized for a multi-plot grid."""
     if eye is None:
         eye = dict(x=1.5, y=1.5, z=1.5)
-    camera = dict(eye=eye)
     fig = go.Figure(data=[go.Surface(z=Q, x=x, y=y, colorscale=cmap_name)])
 
     if show_axes_labels:
-        scene = dict(
-            xaxis_title='X-axis', yaxis_title='Y-axis', zaxis_title='Intensity'
-        )
+        scene = dict(xaxis_title='X', yaxis_title='Y', zaxis_title='Intensity')
     else:
         scene = dict(
             xaxis=dict(title='', showticklabels=False),
@@ -89,19 +71,19 @@ def build_surface_fig(Q, x, y, cmap_name, show_colorscale, show_axes_labels, eye
             zaxis=dict(title='', showticklabels=False),
         )
 
-    fig.update_layout(scene_camera=camera, scene=scene, width=2000, height=1000)
+    fig.update_layout(
+        scene_camera=dict(eye=eye), scene=scene,
+        width=900, height=600, margin=dict(l=0, r=0, t=30, b=0),
+    )
 
     if show_colorscale:
         fig.update_traces(
-            colorbar=dict(title=r'Q W/m^2'),
-            colorbar_title_font=dict(size=30, color='black'),
-            colorbar_exponentformat='B',
-            colorbar_nticks=6,
+            colorbar=dict(title=r'Q [W/m^2]'),
+            colorbar_title_font=dict(size=16, color='black'),
+            colorbar_nticks=5,
             colorbar_len=0.5,
-            colorbar_borderwidth=0.0,
-            colorbar_thickness=70,
-            colorbar_orientation='v',
-            colorbar_tickfont=dict(family='Sans', color='black', size=25),
+            colorbar_thickness=20,
+            colorbar_tickfont=dict(size=12),
         )
     else:
         fig.update_traces(showscale=False)
@@ -109,7 +91,7 @@ def build_surface_fig(Q, x, y, cmap_name, show_colorscale, show_axes_labels, eye
 
 
 # --------------------------------------------------------------------------- #
-#  Pure compute functions (one per model) - kept faithful to the originals
+#  Pure compute functions (one per model) - faithful to the original equations
 # --------------------------------------------------------------------------- #
 def compute_gaussian(P, eta, r_G, A, Ca, Cb, factor=1.0):
     rG = r_G * 1.0e-6
@@ -200,12 +182,13 @@ def compute_double_ellipsoid(P, eta, a_f_um, a_r_um, b_um, A, Cb):
     return Q, x, y
 
 
-def compute_bessel_real(P, eta, r_g, rr_1, r_t1, rr_2, r_t2, A, C1, C2, a0, a1):
+def compute_bessel_real(P, eta, r_g, rr_1, r_t1, rr_2, r_t2, A, C1, C2, a0, a1,
+                        factor=1.0e-4):
+    """Real-parameter Bessel: A is expected already scaled (A_eff) by the caller;
+    `factor` (default 1e-4) is applied to the aperture mask F."""
     rg = r_g * 1.0e-6
     rr1, rt1 = rr_1 * 1.0e-6, r_t1 * 1.0e-6
     rr2, rt2 = rr_2 * 1.0e-6, r_t2 * 1.0e-6
-    A_eff = A * 1e7 / 1e6
-    factor = 1.0e-4
     a2 = 1 - a0 - a1
 
     x, y = make_grid(200)
@@ -216,13 +199,61 @@ def compute_bessel_real(P, eta, r_g, rr_1, r_t1, rr_2, r_t2, A, C1, C2, a0, a1):
     Y2 = np.exp(-2 * rr2 ** 2 / (rt2 ** 2)) + (2 * rr2 / rt2) * (np.pi / 2) ** 0.5 * \
         math.erfc(-2 ** 0.5 * rr2 / (rt2))
 
-    Q0 = F * ((C1 * eta * A_eff * a0 * P) / (np.pi * rg ** 2)) * np.exp(-C2 * (r ** 2 / rg ** 2))
-    Q1 = F * ((C1 * eta * A_eff * a1 * P) / (np.pi * rt1 ** 2 * Y1)) * \
+    Q0 = F * ((C1 * eta * A * a0 * P) / (np.pi * rg ** 2)) * np.exp(-C2 * (r ** 2 / rg ** 2))
+    Q1 = F * ((C1 * eta * A * a1 * P) / (np.pi * rt1 ** 2 * Y1)) * \
         np.exp(-C2 * ((r - rr1) ** 2 / (rt1 ** 2)))
-    Q2 = F * ((C1 * eta * A_eff * a2 * P) / (np.pi * rt2 ** 2 * Y2)) * \
+    Q2 = F * ((C1 * eta * A * a2 * P) / (np.pi * rt2 ** 2 * Y2)) * \
         np.exp(-C2 * ((r - rr2) ** 2 / (rt2 ** 2)))
     Q = Q0 + Q1 + Q2
     return Q, x, y, (Q0, Q1, Q2)
+
+
+# --------------------------------------------------------------------------- #
+#  Formula registry (rendered once, in a combined expander).
+#  \mathrm{Y} is used instead of \text{Y} so MathJax renders it inside \frac.
+# --------------------------------------------------------------------------- #
+FORMULAE = {
+    'Gaussian': [
+        r"Q = \frac{C_a\,A\,P\,\eta}{\pi r_G^2}\,"
+        r"\exp\!\left[-C_b\frac{r^2}{r_G^2}\right]",
+    ],
+    'Super Gaussian (Flat Top)': [
+        r"Q = \frac{C_a^{1/k}\,k\,A\,P\,\eta}{\pi r_G^2\,\Gamma(1/k)}\,"
+        r"\exp\!\left[-C_b\left(\frac{r^2}{r_G^2}\right)^{k}\right]",
+        r"\Gamma(1/k) = \int_0^\infty t^{1/k-1}e^{-t}\,dt",
+    ],
+    'Ring': [
+        r"Q = \frac{C_a\,A\,P\,\eta}{\pi r_t^2\,\mathrm{Y}(r_r,r_t)}\,"
+        r"\exp\!\left[-C_b\frac{(r-r_r)^2}{r_t^2}\right]",
+        r"\mathrm{Y}(r_r,r_t) = \exp\!\left(\frac{-2r_r^2}{r_t^2}\right) "
+        r"+ \frac{2r_r}{r_t}\sqrt{\frac{\pi}{2}}\;\mathrm{erfc}\!\left(\frac{-\sqrt{2}\,r_r}{r_t}\right)",
+    ],
+    'Bessel': [
+        r"Q = Q_G + \sum_{i=1}^{n} Q_{R_i}",
+        r"Q_G = \frac{C_1^{1/k}\,k\,a_0 P\eta}{\pi r_G^2\,\Gamma(1/k)}\,"
+        r"\exp\!\left[-C_2\left(\frac{r^2}{r_G^2}\right)^k\right]",
+        r"Q_{R_n} = \frac{a_n P\eta C_1}{\pi r_{t_n}^2\,\mathrm{Y}(r_{r_n},r_{t_n})}\,"
+        r"\exp\!\left[-C_2\frac{(r-r_{r_n})^2}{r_{t_n}^2}\right]",
+    ],
+    'Double Ellipsoid': [
+        r"Q = Q_f + Q_r,\qquad f_{f|r}=\frac{2a_{f|r}}{a_f+a_r},\quad C_a=6\sqrt{3}",
+        r"Q_f = \frac{C_a\,A\,P\eta f_f}{a_f\,b\,\pi\sqrt{\pi}}\,"
+        r"\exp\!\left[-C_b\!\left(\frac{x^2}{a_f^2}+\frac{y^2}{b^2}\right)\right]",
+        r"Q_r = \frac{C_a\,A\,P\eta f_r}{a_r\,b\,\pi\sqrt{\pi}}\,"
+        r"\exp\!\left[-C_b\!\left(\frac{x^2}{a_r^2}+\frac{y^2}{b^2}\right)\right]",
+    ],
+    'Torus': [
+        r"Q = \frac{C_a\,A\,P\,\eta}{\pi r_t^2\,\mathrm{Y}(r_r,r_t)}\,"
+        r"\exp\!\left[-C_b\frac{(r-r_r)^2}{r_t^2}\right]",
+        r"\mathrm{Y}(r_r,r_t) = \exp\!\left(\frac{-r_r^2}{2r_t^2}\right) "
+        r"+ \frac{r_r}{r_t}\sqrt{\frac{\pi}{2}}\;\mathrm{erfc}\!\left(\frac{-r_r}{\sqrt{2}\,r_t}\right)",
+    ],
+}
+# "(Real)" variants share the same formulae as their base model.
+FORMULAE['Gaussian (Real)'] = FORMULAE['Gaussian']
+FORMULAE['Super Gaussian (Real)'] = FORMULAE['Super Gaussian (Flat Top)']
+FORMULAE['Ring (Real)'] = FORMULAE['Ring']
+FORMULAE['Bessel (Real)'] = FORMULAE['Bessel']
 
 
 # --------------------------------------------------------------------------- #
@@ -230,249 +261,125 @@ def compute_bessel_real(P, eta, r_g, rr_1, r_t1, rr_2, r_t2, A, C1, C2, a0, a1):
 # --------------------------------------------------------------------------- #
 def main():
     st.set_page_config(layout="wide")
+    st.title("Laser Heat-Source Palette")
 
-    inline_css = """div[data-testid="stExpander"] div[role="button"] p {font-size: 3rem;}"""
-    st.markdown(f"<style>{inline_css}</style>", unsafe_allow_html=True)
+    # -------- sidebar: palette + global toggles -----------------------------
+    st.sidebar.header("1. Palette (toggle models)")
+    all_on = st.sidebar.checkbox("Select ALL", value=False)
+    default_sel = list(PALETTE) if all_on else ['Gaussian']
+    selected = st.sidebar.multiselect(
+        "Heat-source models", PALETTE, default=default_sel)
+    if all_on and set(selected) != set(PALETTE):
+        selected = list(PALETTE)
 
-    st.divider()
+    st.sidebar.header("2. View options")
+    cmap = st.sidebar.selectbox("Colormap", CMAPS, index=6)
+    show_colorscale = st.sidebar.checkbox("Show colorbar", value=True)
+    show_axes = st.sidebar.checkbox("Show axis labels", value=True)
+    cols_per_row = st.sidebar.slider("Plots per row", 1, 3, 2)
 
-    # ---------------- Global controls (palette + toggles) ------------------- #
-    st.sidebar.title('Visualization Controls')
-    selected = st.sidebar.selectbox('Heat Source Palette', PALETTE, index=0)
-    cmap = st.sidebar.selectbox('Colormap', CMAPS, index=6)
-    show_colorscale = st.sidebar.checkbox('Show colorscale (colorbar)', value=True)
-    show_axes_labels = st.sidebar.checkbox('Show axes labels', value=True)
-    st.sidebar.caption(
-        'Pick any heat source from the palette above. '
-        'Toggle the colorbar and axis titles on/off with the checkboxes.'
-    )
+    st.sidebar.header("3. Shared parameters")
+    P = st.sidebar.slider("Power P [W]", 1, 1000, 250, 1)
+    eta = st.sidebar.slider("Efficiency \u03b7", 0.0, 1.0, 0.9, 0.01)
+    A = st.sidebar.slider("Absorptivity A", 1e-5, 5.0, 1.0, 1e-3, format="%.4f")
+    Ca = st.sidebar.slider("C_a", 1e-7, 4.0, 1.0, 0.01)
+    Cb = st.sidebar.slider("C_b", 1e-7, 4.0, 1.0, 0.01)
 
-    st.title(TITLES[selected])
+    if not selected:
+        st.warning("Pick at least one model from the palette.")
+        return
 
-    cm1, cm2 = st.columns([0.2, 0.8])
-    cm1.header('Parameters')
+    # -------- render each selected model in a grid --------------------------
+    grid = st.columns(cols_per_row)
+    collected_formulae = []   # list of (title, [latex_strings])
 
-    # ----------------------------- Gaussian -------------------------------- #
-    if selected == 'Gaussian':
-        power = cm1.slider(r'''Power $$(P)$$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.9, 0.01)
-        beam_radius = cm1.slider(r'''Beam Radius $$(r_G\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A)$$''', 0.00001, 5.0, 1.0, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.0, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 1.0, 0.1)
+    for i, model in enumerate(selected):
+        with grid[i % cols_per_row]:
+            st.subheader(TITLES[model])
 
-        Q, x, y = compute_gaussian(power, eta, beam_radius, A, Ca, Cb)
-        cm1.write('Colormap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm2.header(r'$Q =  \frac{C_aAP\eta}{\pi r_G^2 } \exp\left[-C_b(\frac{r^2}{r_G^2})\right]$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
+            if model in ('Gaussian', 'Gaussian (Real)'):
+                rG = st.slider("r_G [\u00b5m]", 10.0, 75.0, 50.0, 0.1, key=f"{model}_rG")
+                A_eff = A * (1e7 / 1e6) if 'Real' in model else A
+                Q, x, y = compute_gaussian(
+                    P, eta, rG, A_eff, Ca, Cb,
+                    factor=1e-4 if 'Real' in model else 1.0)
 
-    # ------------------------ Super Gaussian (Flat Top) -------------------- #
-    elif selected == 'Super Gaussian (Flat Top)':
-        power = cm1.slider(r'''Power $$(P)$$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.9, 0.01)
-        beam_radius = cm1.slider(r'''Beam Radius $$(r_G\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A)$$''', 0.00001, 5.0, 1.0, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.0, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 1.0, 0.1)
-        k = cm1.slider(r'''Constant $$(k)$$''', 0.0000001, 10.0, 4.2, 0.1)
+            elif model in ('Super Gaussian (Flat Top)', 'Super Gaussian (Real)'):
+                rG = st.slider("r_G [\u00b5m]", 10.0, 75.0, 50.0, 0.1, key=f"{model}_rG")
+                k = st.slider("k", 0.1, 10.0, 4.2, 0.1, key=f"{model}_k")
+                A_eff = A * (1e7 / 1e6) if 'Real' in model else A
+                Q, x, y = compute_super_gaussian(
+                    P, eta, rG, A_eff, Ca, Cb, k,
+                    factor=1e-4 if 'Real' in model else 1.0)
 
-        Q, x, y = compute_super_gaussian(power, eta, beam_radius, A, Ca, Cb, k)
-        cm1.write('Colormap: ' + cmap)
-        cm1.write(r'$\Gamma(1/k) = $ ' + f'{math.gamma(1 / k):.3f}')
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm3, cm4 = cm2.columns([0.5, 0.5])
-        cm3.header(r'$Q =  \frac{(C_a)^{1/k}kAP\eta}{\pi r_G^2 \Gamma(1/k)} \exp\left[-C(\frac{r^2}{r_G^2})^{k}\right]$')
-        cm4.header(r'$\Gamma(1/k) =  \int_0^\infty t^{\frac{1}{k}-1} e^{-t} dt$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
+            elif model in ('Ring', 'Ring (Real)'):
+                rr = st.slider("r_r [\u00b5m]", 10.0, 75.0, 50.0, 0.1, key=f"{model}_rr")
+                rt = st.slider("r_t [\u00b5m]", 1.0, 25.0, 5.0, 0.1, key=f"{model}_rt")
+                A_eff = A * (1e7 / 1e6) if 'Real' in model else A
+                Q, x, y = compute_ring(
+                    P, eta, rr, rt, A_eff, Ca, Cb,
+                    factor=1e-4 if 'Real' in model else 1.0)
 
-    # -------------------------------- Ring --------------------------------- #
-    elif selected == 'Ring':
-        power = cm1.slider(r'''Power $$(P)$$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.9, 0.01)
-        beam_radius = cm1.slider(r'''Ring Radius $$(r_r\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        beam_half_thickness = cm1.slider(r'''Beam half thickness $$(r_t\ \mu m)$$''', 1.0, 25.0, 5.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A)$$''', 0.00001, 5.0, 1.0, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 2.0, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 2.0, 0.1)
+            elif model == 'Torus':
+                rr = st.slider("r_r [\u00b5m]", 10.0, 75.0, 40.0, 0.1, key="Torus_rr")
+                rt = st.slider("r_t [\u00b5m]", 1.0, 25.0, 10.0, 0.1, key="Torus_rt")
+                Q, x, y, _ = compute_torus(P, eta, rr, rt, A, Ca, Cb)
 
-        Q, x, y = compute_ring(power, eta, beam_radius, beam_half_thickness, A, Ca, Cb)
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm2.header(r'$Q =  \frac{C_aAP\eta}{\pi r_t^2 \text{Y}(r_r,r_t)} \exp\left[-C_b\left(\frac{(r-r_r)^2}{r_t^2}\right)\right]$')
-        cm2.write(r'$\text{Y}(r_r,r_t) =  \exp\left(\frac{-2r_r^2}{r_t^2}\right) +\frac{2r_r}{r_t}\sqrt{\frac{\pi}{2}}\, \text{erfc}(\frac{-\sqrt{2}r_r}{r_t}) $')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
+            elif model == 'Double Ellipsoid':
+                af = st.slider("a_f [\u00b5m]", 1.0, 75.0, 50.0, 0.1, key="DE_af")
+                ar = st.slider("a_r [\u00b5m]", 1.0, 75.0, 15.0, 0.1, key="DE_ar")
+                b = st.slider("b [\u00b5m]", 1.0, 50.0, 35.0, 0.1, key="DE_b")
+                Q, x, y = compute_double_ellipsoid(P, eta, af, ar, b, A, Cb)
 
-    # ------------------------------- Bessel -------------------------------- #
-    elif selected == 'Bessel':
-        P = cm1.slider(r'Power [P]', 1, 1000, 250, 1)
-        eta = cm1.slider(r'Efficiency $[\eta]$', 0.0, 1.0, 0.9, 0.0001)
-        rG = cm1.slider(r'''Gaussian Beam Radius $$(r_G\ \mu m)$$''', 1.0, 75.0, 20.0, 0.1)
-        rr1 = cm1.slider(r'''Ring 1 radius $$(Rr_1\ \mu m)$$''', 1.0, 100.0, 35.0, 0.1)
-        rt1 = cm1.slider(r'''Ring 1 half thickness $$(r_{t1}\ \mu m)$$''', 1.0, 50.0, 5.0, 0.01)
-        rr2 = cm1.slider(r'''Ring 2 radius $$(Rr_2\ \mu m)$$''', 1.0, 100.0, 43.0, 0.1)
-        rt2 = cm1.slider(r'''Ring 2 half thickness $$(r_{t2}\ \mu m)$$''', 1.0, 25.0, 3.0, 0.01)
-        rr3 = cm1.slider(r'''Ring 3 radius $$(Rr_3\ \mu m)$$''', 1.0, 100.0, 48.0, 0.1)
-        rt3 = cm1.slider(r'''Ring 3 half thickness $$(r_{t3}\ \mu m)$$''', 1.0, 15.0, 2.0, 0.01)
-        a0 = cm1.slider(r'P$_{G} \, proportion \, \, (a_0)$', 0.0, 1.0, 0.72, 0.01)
-        a1 = cm1.slider(r'P$_{R1} \, proportion \, \, (a_1)$', 0.0, a0, 0.16, 0.01)
-        a2 = cm1.slider(r'P$_{R2} \, proportion \, \, (a_2)$', 0.0, a1, 0.08, 0.01)
-        k = cm1.slider(r'''SGaussian Order $$(k )$$''', 0.1, 10.0, 1.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A )$$''', 0.00001, 5.0, 1.0, 0.1)
-        C1 = cm1.slider(r'''Constant $$(C_1)$$''', 0.0000001, 4.0, 1.0, 0.1)
-        C2 = cm1.slider(r'''Constant $$(C_2)$$''', 0.0000001, 4.0, 1.0, 0.1)
+            elif model == 'Bessel':
+                rG = st.slider("r_G [\u00b5m]", 1.0, 75.0, 20.0, 0.1, key="B_rG")
+                rr1 = st.slider("Rr_1 [\u00b5m]", 1.0, 100.0, 35.0, 0.1, key="B_rr1")
+                rt1 = st.slider("rt_1 [\u00b5m]", 1.0, 50.0, 5.0, 0.01, key="B_rt1")
+                rr2 = st.slider("Rr_2 [\u00b5m]", 1.0, 100.0, 43.0, 0.1, key="B_rr2")
+                rt2 = st.slider("rt_2 [\u00b5m]", 1.0, 25.0, 3.0, 0.01, key="B_rt2")
+                rr3 = st.slider("Rr_3 [\u00b5m]", 1.0, 100.0, 48.0, 0.1, key="B_rr3")
+                rt3 = st.slider("rt_3 [\u00b5m]", 1.0, 15.0, 2.0, 0.01, key="B_rt3")
+                a0 = st.slider("a_0", 0.0, 1.0, 0.72, 0.01, key="B_a0")
+                a1 = st.slider("a_1", 0.0, a0, 0.16, 0.01, key="B_a1")
+                a2 = st.slider("a_2", 0.0, a1, 0.08, 0.01, key="B_a2")
+                k = st.slider("k", 0.1, 10.0, 1.0, 0.1, key="B_k")
+                C1 = st.slider("C_1", 1e-7, 4.0, 1.0, 0.1, key="B_C1")
+                C2 = st.slider("C_2", 1e-7, 4.0, 1.0, 0.1, key="B_C2")
+                Q, x, y, _ = compute_bessel(
+                    P, eta, rG, rr1, rt1, rr2, rt2, rr3, rt3,
+                    a0, a1, a2, k, A, C1, C2)
 
-        Q, x, y, parts = compute_bessel(
-            P, eta, rG, rr1, rt1, rr2, rt2, rr3, rt3, a0, a1, a2, k, A, C1, C2
-        )
-        Q1, Q2, Q3, Q4 = parts
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$a_0 + a_1 + a_2 + a_3 = 1$')
-        cm1.write(r'Q$_G^{peak}$: ' + f'{np.max(Q1):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Q$_{R1}^{peak}$: ' + f'{np.max(Q2):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Q$_{R2}^{peak}$: ' + f'{np.max(Q3):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Q$_{R3}^{peak}$: ' + f'{np.max(Q4):.3e}' + r'  $W/m^2$')
-        cm2.subheader(r'$Q = Q_G + \displaystyle \sum _{i=1}^{n} Q_{R_i}$')
-        cm3, cm4 = cm2.columns([0.5, 0.5])
-        cm3.subheader(r'$Q_G = \frac{A^{1/k}k}{\Gamma(1/k)} \frac{a_0P\eta C1}{\pi r_G^2} \exp\left[-C_2\left(\frac{r^2}{r_G^2}\right)^k\right]$')
-        cm4.subheader(r'$Q_{R_n} =  \frac{a_nP\eta C_1}{\pi r_{t_n}^2 \text{Y}(r_{r_n},r_{t_n})} \exp\left[-C_2\left(\frac{(r-r_{r_n})^2}{r_{t_n}^2}\right)\right]$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels,
-                                eye=dict(x=1.5, y=0.5, z=1.5))
-        cm2.plotly_chart(fig, width='stretch')
+            elif model == 'Bessel (Real)':
+                rG = st.slider("r_G [\u00b5m]", 1.0, 75.0, 35.0, 0.1, key="BR_rG")
+                r1 = st.slider("Rr_1 [\u00b5m]", 1.0, 100.0, 40.0, 0.1, key="BR_r1")
+                rT1 = st.slider("rt_1 [\u00b5m]", 1.0, 50.0, 10.0, 0.01, key="BR_rT1")
+                r2 = st.slider("Rr_2 [\u00b5m]", 1.0, 100.0, 50.0, 0.1, key="BR_r2")
+                rT2 = st.slider("rt_2 [\u00b5m]", 1.0, 25.0, 5.0, 0.01, key="BR_rT2")
+                a0 = st.slider("a_0", 0.0, 1.0, 0.69, 0.01, key="BR_a0")
+                a1 = st.slider("a_1", 0.0, a0, 0.23, 0.01, key="BR_a1")
+                C1 = st.slider("C_1", 1e-7, 4.0, 1.595769122, 0.1, key="BR_C1")
+                C2 = st.slider("C_2", 1e-7, 4.0, 2.0, 0.1, key="BR_C2")
+                A_eff = A * 1e7 / 1e6
+                Q, x, y, _ = compute_bessel_real(
+                    P, eta, rG, r1, rT1, r2, rT2, A_eff, C1, C2, a0, a1)
 
-    # ------------------------- Double Ellipsoid ---------------------------- #
-    elif selected == 'Double Ellipsoid':
-        power = cm1.slider(r'''Power $$(P)$$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.9, 0.1)
-        a_f = cm1.slider(r'$a_f \, \, [\mu m]$', 1.0, 75.0, 50.0, 0.1)
-        a_r = cm1.slider(r'$a_r \, \, [\mu m]$', 1.0, 75.0, 15.0, 0.1)
-        b = cm1.slider(r'$b \,\, [\mu m]$', 1.0, 50.0, 35.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A)$$''', 0.00001, 5.0, 1.0, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 3.0, 0.1)
-        k = cm1.slider(r'''Constant $$(k)$$''', 0.0000001, 10.0, 4.2, 0.1)  # kept for parity with original UI
+            st.metric("Q_peak [W/m^2]", f"{np.max(Q):.3e}")
+            eye = (dict(x=1.5, y=0.5, z=1.5)
+                   if model in ('Bessel', 'Bessel (Real)', 'Double Ellipsoid')
+                   else None)
+            fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes, eye=eye)
+            st.plotly_chart(fig, width='stretch')
 
-        Q, x, y = compute_double_ellipsoid(power, eta, a_f, a_r, b, A, Cb)
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm3, cm4, cm5 = cm2.columns([0.2, 0.4, 0.4])
-        cm3.subheader(r'$Q = Q_f + Q_r $')
-        cm4.subheader(r'''$$Q_f =  \frac{C_a AP\eta f_f}{a_f b \pi \sqrt{\pi} } \exp\left[-C_b\left(\frac{x^2}{a_f^2} + \frac{y^2}{b^2}\right)\right]   $$''')
-        cm5.subheader(r'''$$Q_r =  \frac{C_a AP\eta f_r}{a_r b \pi \sqrt{\pi} } \exp\left[-C_b\left(\frac{x^2}{a_r^2} + \frac{y^2}{b^2}\right)\right]   $$''')
-        cm3.subheader(r'$f_{f|r} = \frac{2a_{f|r}}{a_f + a_r}$')
-        cm4.write(r'$C_a = 6\sqrt{3}$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels,
-                                eye=dict(x=1.5, y=0.5, z=1.5))
-        cm2.plotly_chart(fig, width='stretch')
+            collected_formulae.append((TITLES[model], FORMULAE[model]))
 
-    # ------------------------------- Torus --------------------------------- #
-    elif selected == 'Torus':
-        power = cm1.slider(r'''Power $$(P)$$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.9, 0.01)
-        beam_radius = cm1.slider(r'''Ring Radius $$(r_r\ \mu m)$$''', 10.0, 75.0, 40.0, 0.1)
-        beam_half_thickness = cm1.slider(r'''Beam half thickness $$(r_t\ \mu m)$$''', 1.0, 25.0, 10.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A)$$''', 0.00001, 5.0, 1.0, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.0, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 1.0, 0.1)
-
-        Q, x, y, Y = compute_torus(power, eta, beam_radius, beam_half_thickness, A, Ca, Cb)
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Y =  ' + f'{Y:.3f}')
-        cm2.header(r'$Q =  \frac{C_aAP\eta}{\pi r_t^2 \text{Y}(r_r,r_t)} \exp\left[-C_b\left(\frac{(r-r_r)^2}{r_t^2}\right)\right]$')
-        cm2.write(r'$\text{Y}(r_r,r_t) =  \exp\left(\frac{-r_r^2}{2r_t^2}\right) +\frac{r_r}{r_t}\sqrt{\frac{\pi}{2}}\, \text{erfc}(\frac{-r_r}{\sqrt{2}r_t}) $')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
-
-    # --------------------------- Gaussian (Real) --------------------------- #
-    elif selected == 'Gaussian (Real)':
-        power = cm1.slider(r'''Power $$(P) \, W $$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.8, 0.01)
-        beam_radius = cm1.slider(r'''Beam Radius $$(r_G\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A \times 10^7/m)$$''', 0.00001, 20.0, 8.50, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.595769122, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 2.0, 0.1)
-
-        A_eff = A * 1e7 / 1e6
-        Q, x, y = compute_gaussian(power, eta, beam_radius, A_eff, Ca, Cb, factor=1.0e-4)
-        cm1.write('Colormap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm2.header(r'$Q =  \frac{C_aAP\eta}{\pi r_G^2 } \exp\left[-C_b(\frac{r^2}{r_G^2})\right]$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
-
-    # --------------------- Super Gaussian (Real) --------------------------- #
-    elif selected == 'Super Gaussian (Real)':
-        power = cm1.slider(r'''Power $$(P) \, W $$''', 1, 500, 250, 1)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.8, 0.01)
-        beam_radius = cm1.slider(r'''Beam Radius $$(r_G\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A \times 10^7/m)$$''', 0.00001, 20.0, 8.50, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.595769122, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 2.0, 0.1)
-        k = cm1.slider(r'''Constant $$(k)$$''', 0.0000001, 10.0, 4.2, 0.1)
-
-        A_eff = A * 1e7 / 1e6
-        Q, x, y = compute_super_gaussian(power, eta, beam_radius, A_eff, Ca, Cb, k, factor=1.0e-4)
-        cm1.write('Colormap: ' + cmap)
-        cm1.write(r'$\Gamma(1/k) = $ ' + f'{math.gamma(1 / k):.3f}')
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm3, cm4 = cm2.columns([0.5, 0.5])
-        cm3.header(r'$Q =  \frac{(C_a)^{1/k}kAP\eta}{\pi r_G^2 \Gamma(1/k)} \exp\left[-C(\frac{r^2}{r_G^2})^{k}\right]$')
-        cm4.header(r'$\Gamma(1/k) =  \int_0^\infty t^{\frac{1}{k}-1} e^{-t} dt$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
-
-    # ----------------------------- Ring (Real) ----------------------------- #
-    elif selected == 'Ring (Real)':
-        power = cm1.slider(r'''Power $$(P) \, W $$''', 1.0, 500.0, 250.0, 1.0)
-        eta = cm1.slider(r'''Efficiency $$(\eta)$$''', 0.0, 1.0, 0.8, 0.01)
-        beam_radius = cm1.slider(r'''Ring Radius $$(r_r\ \mu m)$$''', 10.0, 75.0, 50.0, 0.1)
-        beam_half_thickness = cm1.slider(r'''Ring Beam thickness $$(r_t\ \mu m)$$''', 1.0, 25.0, 5.0, 0.1)
-        A = cm1.slider(r'''Absorptivity $$(A \times 10^7/m)$$''', 0.00001, 20.0, 8.50, 0.1)
-        Ca = cm1.slider(r'''Constant $$(C_a)$$''', 0.0000001, 4.0, 1.595769122, 0.1)
-        Cb = cm1.slider(r'''Constant $$(C_b)$$''', 0.0000001, 4.0, 2.0, 0.1)
-
-        A_eff = A * 1e7 / 1e6
-        Q, x, y = compute_ring(power, eta, beam_radius, beam_half_thickness,
-                               A_eff, Ca, Cb, factor=1.0e-4)
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$Q_{peak} =$  ' + f'{np.max(Q):.3e}' + r'  $W/m^2$')
-        cm2.header(r'$Q =  \frac{C_aAP\eta}{\pi r_t^2 \text{Y}(r_r,r_t)} \exp\left[-C_b\left(\frac{(r-r_r)^2}{r_t^2}\right)\right]$')
-        cm2.write(r'$\text{Y}(r_r,r_t) =  \exp\left(\frac{-2r_r^2}{r_t^2}\right) +\frac{2r_r}{r_t}\sqrt{\frac{\pi}{2}}\, \text{erfc}(\frac{-\sqrt{2}r_r}{r_t}) $')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels)
-        cm2.plotly_chart(fig, width='stretch')
-
-    # ---------------------------- Bessel (Real) ---------------------------- #
-    elif selected == 'Bessel (Real)':
-        P = cm1.slider(r'Power [P] \, W ', 1.0, 1000.0, 250.0, 1.0)
-        eta = cm1.slider(r'Efficiency $[\eta]$', 0.0, 1.0, 0.8, 0.0001)
-        rG = cm1.slider(r'''Gaussian Beam Radius $$(r_G\ \mu m)$$''', 1.0, 75.0, 35.0, 0.1)
-        r1 = cm1.slider(r'''Ring 1 radius $$(Rr_1\ \mu m)$$''', 1.0, 100.0, 40.0, 0.1)
-        rT1 = cm1.slider(r'''Ring 1 half thickness $$(r_{t1}\ \mu m)$$''', 1.0, 50.0, 10.0, 0.01)
-        r2 = cm1.slider(r'''Ring 2 radius $$(Rr_2\ \mu m)$$''', 1.0, 100.0, 50.0, 0.1)
-        rT2 = cm1.slider(r'''Ring 2 half thickness $$(r_{t2}\ \mu m)$$''', 1.0, 25.0, 5.0, 0.01)
-        a0 = cm1.slider(r'P$_{G} \, proportion \, \, (a_0)$', 0.0, 1.0, 0.69, 0.01)
-        a1 = cm1.slider(r'P$_{R1} \, proportion \, \, (a_1)$', 0.0, a0, 0.23, 0.01)
-        A = cm1.slider(r'''Absorptivity $$(A \times 10^7/m)$$''', 0.00001, 20.0, 8.50, 0.1)
-        C1 = cm1.slider(r'''Constant $$(C_1)$$''', 0.0000001, 4.0, 1.595769122, 0.1)
-        C2 = cm1.slider(r'''Constant $$(C_2)$$''', 0.0000001, 4.0, 2.0, 0.1)
-
-        Q, x, y, parts = compute_bessel_real(P, eta, rG, r1, rT1, r2, rT2, A, C1, C2, a0, a1)
-        Q0, Q1, Q2 = parts
-        cm1.write('Cmap: ' + cmap)
-        cm1.write(r'$a_0 + a_1 + a_2 = 1$')
-        cm1.write(r'Q$_G^{peak}$: ' + f'{np.max(Q0):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Q$_{R1}^{peak}$: ' + f'{np.max(Q1):.3e}' + r'  $W/m^2$')
-        cm1.write(r'Q$_{R2}^{peak}$: ' + f'{np.max(Q2):.3e}' + r'  $W/m^2$')
-        cm2.subheader(r'$Q = Q_G + \displaystyle \sum _{i=1}^{n} Q_{R_i}$')
-        cm3, cm4 = cm2.columns([0.5, 0.5])
-        cm3.subheader(r'$Q_G = \frac{a_0P\eta C_1}{\pi r_G^2} \exp\left[-C_2\left(\frac{r^2}{r_G^2}\right)\right]$')
-        cm4.subheader(r'$Q_{R_n} =  \frac{a_nP\eta C_1}{\pi r_{t_n}^2 \text{Y}(r_{r_n},r_{t_n})} \exp\left[-C_2\left(\frac{(r-r_{r_n})^2}{r_{t_n}^2}\right)\right]$')
-        fig = build_surface_fig(Q, x, y, cmap, show_colorscale, show_axes_labels,
-                                eye=dict(x=1.5, y=0.5, z=1.5))
-        cm2.plotly_chart(fig, width='stretch')
+    # -------- single combined formula note ----------------------------------
+    st.markdown("---")
+    with st.expander("Formulae for the selected models", expanded=True):
+        for title, eqs in collected_formulae:
+            st.markdown(f"**{title}**")
+            for eq in eqs:
+                st.latex(eq)
+            st.markdown("")   # spacer
 
 
 if __name__ == '__main__':

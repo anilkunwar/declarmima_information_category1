@@ -12,4 +12,7 @@
 
 [![heatsource](https://img.shields.io/badge/heatsourcetypes-v3a-blue)](https://laser-heat-source-visualization3a.streamlit.app/) (output image of high quality, enhancement of the presentation of code r2, multi-panel comparison of heat source, customization panels located distant from each models)
 
+[![heatsource](https://img.shields.io/badge/heatsourcetypes-v3b-purple)](https://laser-heat-source-visualization3b.streamlit.app/) (output image of high quality, enhancement of the presentation of code r2, multi-panel comparison of heat source, customization panels located distant from each models)
+
+
 

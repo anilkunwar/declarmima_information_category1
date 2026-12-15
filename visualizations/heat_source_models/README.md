@@ -8,3 +8,8 @@
 
 [![heatsource](https://img.shields.io/badge/heatsourcetypes-v2b-red)](https://laser-heat-source-visualization2b.streamlit.app/) (enhancement of the presentation of code r2, multi-panel comparison of heat source, customization panels located distant from each models)
 
+[![heatsource](https://img.shields.io/badge/heatsourcetypes-v3-blue)](https://laser-heat-source-visualization3.streamlit.app/) (enhancement of the presentation of code r2, multi-panel comparison of heat source, customization panels located distant from each models)
+
+[![heatsource](https://img.shields.io/badge/heatsourcetypes-v3a-blue)](https://laser-heat-source-visualization3a.streamlit.app/) (output image of high quality, enhancement of the presentation of code r2, multi-panel comparison of heat source, customization panels located distant from each models)
+
+

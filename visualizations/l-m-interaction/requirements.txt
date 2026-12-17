@@ -1,7 +1,8 @@
-streamlit>=1.30
 numpy
-scipy
-plotly
 pandas
+streamlit
+plotly
+scipy
 matplotlib
-kaleido
+scikit-image
+kaleido==0.2.1

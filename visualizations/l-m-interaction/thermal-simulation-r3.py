@@ -25,9 +25,102 @@ except Exception:
 RHO, CS, CL, LM = 8440.0, 600.0, 750.0, 2.9e5   # density, cp_s, cp_l, latent heat
 TS, TL, T0, SIG = 1290.0, 1350.0, 25.0, 5.67e-8  # solidus, liquidus, ambient, Stefan-Boltzmann
 
-# 3D rendering: shared temperature colorscale + colorbar (fixed across frames)
-CMAP = "Inferno"
-CB = dict(title="T (degC)", x=1.02, len=0.75, thickness=14)
+# ---------------- py (integrated) ----------------
+import itertools
+
+try:
+    import matplotlib as _mpl
+    _HAVE_MPL = True
+except Exception:
+    _HAVE_MPL = False
+
+# ---------------- 50+ colormaps (matplotlib names; "_r" reverses) ----------------
+CM_GROUPS = {
+    "Perceptual (print-safe)": ["viridis", "plasma", "inferno", "magma", "cividis"],
+    "Classic / rainbow": ["rainbow", "jet", "turbo", "nipy_spectral", "gist_rainbow",
+                          "hsv", "prism", "twilight", "twilight_shifted"],
+    "Heat / metal / diverging": ["hot", "coolwarm", "bwr", "seismic", "RdBu", "RdYlBu",
+                                 "Spectral", "RdYlGn", "brg", "copper", "bone", "gray",
+                                 "ocean", "terrain", "gist_earth", "gist_heat",
+                                 "gist_stern", "gnuplot", "gnuplot2"],
+    "Matplotlib sequential": ["Blues", "Reds", "Greens", "Oranges", "YlOrRd", "YlGnBu",
+                              "PuBuGn", "BuPu", "OrRd", "YlOrBr", "YlGn", "PuRd",
+                              "RdPu", "PuBu", "GnBu", "BuGn"],
+    "Old-school": ["cool", "spring", "summer", "autumn", "winter", "binary", "gray_r"],
+}
+CM_NAMES = [n for g in CM_GROUPS.values() for n in g]          # 57 base
+CM_LABELS = [f"{n}  ({g.split(' ')[0]})" for g, ns in CM_GROUPS.items() for n in ns]
+
+def colorscale(name, n=256):
+    """matplotlib colormap -> plotly list-of-lists. Falls back to plotly built-in."""
+    if _HAVE_MPL:
+        base = name[:-2] if name.endswith("_r") else name
+        if base in _mpl.colormaps:
+            cmap = _mpl.colormaps[base]
+            if name.endswith("_r"):
+                cmap = cmap.reversed()
+            rgba = cmap(np.linspace(0, 1, n))
+            return [[i / (n - 1), f"rgb({int(r*255)},{int(g*255)},{int(b*255)})"]
+                    for i, (r, g, b, _) in enumerate(rgba)]
+    return name  # e.g. "Turbo", "Cividis" exist natively in plotly too
+
+# ---------------- colorbar (units, fonts, ticks) ----------------
+def cbar(title="Temperature T (°C)", fs=12, thickness=15, length=0.82):
+    return dict(title=dict(text=title, side="right", font=dict(size=fs)),
+                tickfont=dict(size=fs - 1), tickformat=".0f",
+                thickness=thickness, len=length, x=1.03, xpad=8,
+                outlinewidth=0, bgcolor="rgba(0,0,0,0)")
+
+# ---------------- global theme ----------------
+def apply_theme(fig, font="DejaVu Sans", fs=12, scene3d=False):
+    fig.update_layout(font=dict(family=font, size=fs, color="#1a1a1a"),
+                      paper_bgcolor="white", plot_bgcolor="white",
+                      title_font=dict(size=fs + 4, color="#000"),
+                      legend=dict(font=dict(size=max(9, fs - 2)),
+                                  bgcolor="rgba(255,255,255,0.75)"),
+                      hoverlabel=dict(font=dict(family=font, size=fs)))
+    if scene3d:
+        ax = dict(showbackground=True, backgroundcolor="rgb(250,250,252)",
+                  gridcolor="#c9c9d2", zerolinecolor="#c9c9d2",
+                  showline=True, linecolor="#333", linewidth=1.2,
+                  tickfont=dict(size=fs - 1), title_font=dict(size=fs))
+        fig.update_layout(scene=dict(xaxis=ax, yaxis=ax, zaxis=ax))
+    else:
+        for a in ("xaxis", "yaxis"):
+            fig.update_layout(**{a: dict(showline=True, mirror=True, linewidth=1.1,
+                linecolor="#333", gridcolor="#ececec", zeroline=False,
+                ticks="outside", ticklen=4, tickwidth=1,
+                tickfont=dict(size=fs - 1), title_font=dict(size=fs))})
+
+# ---------------- 3D scene furniture ----------------
+def wireframe(x0, x1, y0, y1, z0, z1, color="#444444", width=2.5):
+    """12 edges of the domain box as one Scatter3d (None-separated segments)."""
+    pts = []
+    corners = list(itertools.product([x0, x1], [y0, y1], [z0, z1]))
+    edges = [(0,1),(2,3),(4,5),(6,7),(0,2),(1,3),(4,6),(5,7),(0,4),(1,5),(2,6),(3,7)]
+    for e in edges:
+        p, q = corners[e[0]], corners[e[1]]
+        pts += [p, q, (None, None, None)]
+    X = [p[0] for p in pts]; Y = [p[1] for p in pts]; Z = [p[2] for p in pts]
+    return go.Scatter3d(x=X, y=Y, z=Z, mode="lines",
+                        line=dict(color=color, width=width),
+                        hoverinfo="skip", showlegend=False)
+
+def scale_bar(x0, y0, z, length_mm, label="1 mm"):
+    return [go.Scatter3d(x=[x0, x0 + length_mm], y=[y0, y0], z=[z, z], mode="lines",
+                         line=dict(color="black", width=6), hoverinfo="skip",
+                         showlegend=False),
+            go.Scatter3d(x=[x0 + length_mm / 2], y=[y0], z=[z], mode="text",
+                         text=[label], textfont=dict(size=11, color="black"),
+                         hoverinfo="skip", showlegend=False)]
+
+# ---------------- export ----------------
+def export_image(fig, fmt="png", w=1400, h=850, scale=3):
+    kw = dict(format=fmt, width=w, height=h)
+    if fmt == "png":
+        kw["scale"] = scale          # ~300 DPI at print size
+    return fig.to_image(**kw)
+
 
 
 # --------------------------- material model -------------------------------
@@ -152,89 +245,104 @@ def _iso_mesh(vol, level, dxmm, ghost):
     return v, f
 
 
-def build_3d_figure(r, idx, mode="Thermal shells", show_surface=True, show_traj=True):
-    """3D melt-pool view with a shared, frame-stable temperature colorbar.
-
-    mode: "Thermal shells" (nested iso-T onion + crisp boundaries),
-          "Volume" (opacity-mapped hot core), "Cutaway" (orthogonal slices).
-    The temperature colorbar is carried by the multi-level shells / volume / cut
-    planes / top surface - never by a single-temperature boundary shell.
-    """
+def build_3d_figure(r, idx, mode="Thermal shells", show_surface=True, show_traj=True,
+                    cmap="inferno", range_mode="fixed 400–max", pub=True, fs=12):
+    """3D melt-pool view; temperature colorbar carried by the multi-level field trace."""
     vol = r["frames3d"][idx]
     nx, ny, nz = vol.shape
     dxmm = r["dx"] * 1e3
     xs = (np.arange(nx) + 0.5) * dxmm
     ys = (np.arange(ny) + 0.5) * dxmm
     zs, ghost = _z_coords(r, nz)
-    # FIXED color range across all frames -> stable, comparable animation
-    T_lo, T_hi = 400.0, float(max(r["peak"].max(), TL + 50))
+    CS = colorscale(cmap)
+    CB = cbar(fs=fs)
+
+    T_hi = float(max(r["peak"].max(), TL + 50))
+    if range_mode == "fixed 400–max":
+        T_lo = 400.0
+    elif range_mode == "T0–max":
+        T_lo = T0
+    else:
+        T_lo = float(vol.min())
 
     fig = go.Figure()
     cb_used = False
-
     max_pts = 45000 if mode == "Volume" else 90000
     stride = max(1, int(np.ceil(nx * ny * nz / max_pts)))
-    vx, sx = vol[::stride], xs[::stride]
-    Xg, Yg, Zg = np.meshgrid(sx, ys, zs, indexing="ij")
+    vx = vol[::stride]
+    Xg, Yg, Zg = np.meshgrid(xs[::stride], ys, zs, indexing="ij")
     fx, fy, fz, fv = Xg.ravel(), Yg.ravel(), Zg.ravel(), vx.ravel()
     no_caps = dict(x_show=False, y_show=False, z_show=False)
+    LIGHT = dict(ambient=0.55, diffuse=0.85, specular=0.45, roughness=0.35,
+                 fresnel=0.15)   # publication lighting for the boundary shells
 
-    # --- temperature field (this is what carries the colorbar) ---
+    # --- temperature field (carries the colorbar) ---
     if mode == "Thermal shells" and vol.max() > T_lo:
-        fig.add_trace(go.Isosurface(
-            x=fx, y=fy, z=fz, value=fv, isomin=T_lo, isomax=T_hi,
-            surface=dict(count=6, fill=0.35, pattern="all"), caps=no_caps,
-            colorscale=CMAP, cmin=T_lo, cmax=T_hi, opacity=0.45,
+        fig.add_trace(go.Isosurface(x=fx, y=fy, z=fz, value=fv, isomin=T_lo, isomax=T_hi,
+            surface=dict(count=7, fill=0.35, pattern="all"), caps=no_caps,
+            colorscale=CS, cmin=T_lo, cmax=T_hi, opacity=0.45,
             showscale=True, colorbar=CB, name="iso-T shells",
-            hovertemplate="T=%{value:.0f} degC<extra></extra>"))
+            hovertemplate="T=%{value:.0f} °C<extra></extra>"))
         cb_used = True
     elif mode == "Volume" and vol.max() > T_lo:
-        fig.add_trace(go.Volume(
-            x=fx, y=fy, z=fz, value=fv, isomin=T_lo, isomax=T_hi,
-            opacity=0.12, surface_count=14, colorscale=CMAP, cmin=T_lo, cmax=T_hi,
+        fig.add_trace(go.Volume(x=fx, y=fy, z=fz, value=fv, isomin=T_lo, isomax=T_hi,
+            opacity=0.12, surface_count=16, colorscale=CS, cmin=T_lo, cmax=T_hi,
             opacityscale=[[0, 0], [0.2, 0], [0.45, 0.3], [1, 0.9]], caps=no_caps,
             showscale=True, colorbar=CB, name="T volume"))
         cb_used = True
     elif mode == "Cutaway":
         ipk = int(np.unravel_index(np.argmax(vol), vol.shape)[0])
-        Yc, Zc = np.meshgrid(ys, zs, indexing="ij")          # (ny, nz)
-        fig.add_trace(go.Surface(x=np.full_like(Yc, xs[ipk]), y=Yc, z=Zc,
-            surfacecolor=vol[ipk],
-            colorscale=CMAP, cmin=T_lo, cmax=T_hi, showscale=False,
-            opacity=0.95, name="x-cut"))
-        Xc, Zc = np.meshgrid(xs, zs, indexing="ij")          # (nx, nz)
+        # y=0 symmetry plane (carries colorbar) + contour lines for readability
+        Xc, Zc = np.meshgrid(xs, zs, indexing="ij")
         fig.add_trace(go.Surface(x=Xc, y=np.zeros_like(Xc), z=Zc,
-            surfacecolor=vol[:, 0, :],
-            colorscale=CMAP, cmin=T_lo, cmax=T_hi, showscale=True, colorbar=CB,
+            surfacecolor=np.clip(vol[:, 0, :], T_lo, T_hi), colorscale=CS,
+            cmin=T_lo, cmax=T_hi, showscale=True, colorbar=CB, opacity=0.97,
+            contours=dict(z=dict(show=True, color="rgba(255,255,255,0.55)", width=1)),
             name="y=0 cut"))
         cb_used = True
+        # x-cut through the peak - now clearly visible: outlined + labeled
+        Yc2, Zc2 = np.meshgrid(ys, zs, indexing="ij")
+        fig.add_trace(go.Surface(x=np.full_like(Yc2, xs[ipk]), y=Yc2, z=Zc2,
+            surfacecolor=np.clip(vol[ipk], T_lo, T_hi), colorscale=CS,
+            cmin=T_lo, cmax=T_hi, showscale=False, opacity=0.9,
+            contours=dict(z=dict(show=True, color="rgba(255,255,255,0.45)", width=1)),
+            name=f"x-cut @ {xs[ipk]:.1f} mm"))
+        fig.add_trace(go.Scatter3d(   # outline of the x-cut plane
+            x=[xs[ipk]]*5, y=[ys[0], ys[-1], ys[-1], ys[0], ys[0]],
+            z=[zs[0], zs[0], zs[-1], zs[-1], zs[0]], mode="lines",
+            line=dict(color="#222", width=3), hoverinfo="skip", showlegend=False))
 
-    # --- crisp melt-pool boundary shells (single color, no colorbar) ---
-    for level, col, nm in ((TS, "rgba(255,70,70,0.5)", "Solidus 1290 degC"),
-                           (TL, "rgba(255,190,40,0.65)", "Liquidus 1350 degC")):
+    # --- crisp solidus / liquidus shells with lighting ---
+    for level, col, nm in ((TS, "rgba(255,70,70,0.55)", "Solidus 1290 °C"),
+                           (TL, "rgba(255,190,40,0.7)", "Liquidus 1350 °C")):
         if vol.max() <= level:
             continue
         if HAVE_SK:
             vv, ff = _iso_mesh(vol, level, dxmm, ghost)
             if len(vv):
                 fig.add_trace(go.Mesh3d(x=vv[:, 0], y=vv[:, 1], z=vv[:, 2],
-                    i=ff[:, 0], j=ff[:, 1], k=ff[:, 2], color=col, opacity=0.5,
-                    flatshading=False, lighting=dict(ambient=0.55, diffuse=0.8),
-                    name=nm, hoverinfo="skip", showscale=False))
-        else:  # fallback: exact single-level isosurface (isomin == isomax)
+                    i=ff[:, 0], j=ff[:, 1], k=ff[:, 2], color=col, opacity=0.55,
+                    flatshading=True, lighting=LIGHT, name=nm,
+                    hoverinfo="skip", showscale=False))
+        else:
             fig.add_trace(go.Isosurface(x=fx, y=fy, z=fz, value=fv,
                 isomin=level, isomax=level, surface=dict(count=1, fill=0.5),
                 caps=no_caps, colorscale=[[0, col], [1, col]],
                 showscale=False, name=nm))
 
-    # --- top surface heatmap embedded at z=0 (always available, even before melting) ---
+    # --- top surface heatmap ---
     if show_surface:
         fig.add_trace(go.Surface(x=xs, y=ys, z=np.zeros((ny, nx)),
-            surfacecolor=vol[:, :, 0].T, colorscale=CMAP, cmin=T_lo, cmax=T_hi,
-            showscale=not cb_used, colorbar=CB, opacity=0.96, name="top surface T",
-            hovertemplate="x=%{x:.2f} mm<br>y=%{y:.2f} mm<br>T=%{surfacecolor:.0f} degC<extra></extra>"))
+            surfacecolor=np.clip(vol[:, :, 0].T, T_lo, T_hi), colorscale=CS,
+            cmin=T_lo, cmax=T_hi, showscale=not cb_used, colorbar=CB,
+            opacity=0.96, name="top surface T",
+            hovertemplate="x=%{x:.2f} mm<br>y=%{y:.2f} mm<br>T=%{surfacecolor:.0f} °C<extra></extra>"))
 
-    # --- peak trajectory: single color so it never fights the temperature colorbar ---
+    # --- domain wireframe box + 1 mm scale bar ---
+    fig.add_trace(wireframe(0, nx * dxmm, 0, ny * dxmm, 0, zs[-1] + 0.5 * dxmm))
+    fig.add_traces(scale_bar(0.3 * nx * dxmm, ny * dxmm, zs[-1] + 0.9 * dxmm, 1.0))
+
+    # --- peak trajectory ---
     if show_traj:
         mask = r["t"] <= r["tf"][idx] + 1e-12
         P = r["peak_xyz"][mask]
@@ -243,16 +351,24 @@ def build_3d_figure(r, idx, mode="Thermal shells", show_surface=True, show_traj=
                 line=dict(color="white", width=4), name="peak path", hoverinfo="skip"))
             fig.add_trace(go.Scatter3d(x=[P[-1, 0]], y=[P[-1, 1]], z=[P[-1, 2]],
                 mode="markers", marker=dict(size=8, color="white", symbol="diamond",
-                line=dict(width=2, color="black")),
-                name=f"peak @ {r['tf'][idx] * 1e3:.0f} ms"))
+                line=dict(width=2, color="black")), name=f"peak @ {r['tf'][idx]*1e3:.0f} ms"))
+
+    # --- annotation pointing at the melt pool ---
+    pi, pj, pk = np.unravel_index(np.argmax(vol), vol.shape)
+    fig.update_layout(scene=dict(annotations=[dict(
+        x=xs[pi], y=ys[pj], z=zs[pk], text="melt pool",
+        showarrow=True, arrowhead=2, arrowsize=1.4, arrowcolor="#222",
+        ax=-70, ay=-40, font=dict(size=fs, color="#111"))]))
 
     fig.update_layout(
-        uirevision="melt3d",                    # camera/zoom survive slider moves
-        height=620, margin=dict(l=0, r=0, t=10, b=0),
-        scene=dict(xaxis_title="x (mm)", yaxis_title="y (mm)", zaxis_title="depth (mm)",
-                   zaxis=dict(autorange="reversed"), aspectmode="data",
+        uirevision="melt3d", height=680, margin=dict(l=0, r=0, t=10, b=0),
+        scene=dict(xaxis_title="x (mm)", yaxis_title="y (mm)",
+                   zaxis_title="Depth z (mm)", zaxis=dict(autorange="reversed"),
+                   aspectmode="data",
                    camera=dict(eye=dict(x=1.6, y=-1.4, z=0.9))),
-        legend=dict(orientation="h", y=1.02, x=0))
+        legend=dict(orientation="h", y=1.03, x=0))
+    apply_theme(fig, font="Times New Roman" if pub else "DejaVu Sans",
+                    fs=fs, scene3d=True)
     return fig
 
 
@@ -296,6 +412,13 @@ def main():
         eps = st.slider("Emissivity", 0., 1., 0.4)
         Qm = st.number_input("Powder mass flux (kg/m2s)", 0., 50., 8.)
         st.header("Numerics")
+        st.header("Rendering")
+        cmap_pick = st.selectbox("Colormap (50+)", CM_LABELS,
+                                 index=CM_NAMES.index("inferno"))
+        rev = st.checkbox("Reverse colormap", False)
+        range_mode = st.selectbox("Color range", ["fixed 400–max", "T0–max", "auto (per frame)"])
+        pub = st.toggle("Publication style (serif, 300 dpi export)", True)
+        fs = st.slider("Font size", 9, 16, 12)
         dx_um = st.select_slider("Grid dx (um)", [100, 125, 150, 200, 250], 125)
         run = st.button("Solve", type="primary")
 
@@ -327,8 +450,16 @@ def main():
             mode3d = st.radio("3D rendering", ["Thermal shells", "Volume", "Cutaway"], horizontal=True)
             nf = len(r["frames3d"])
             idx = st.slider("Time frame", 0, nf - 1, nf - 1, key="f3d")
-            fig3d = build_3d_figure(r, idx, mode=mode3d)
-            st.plotly_chart(fig3d, use_container_width=True)
+            cmap = cmap_pick.split("  (")[0] + ("_r" if rev else "")
+            fig3d = build_3d_figure(r, idx, mode=mode3d, cmap=cmap,
+                                    range_mode=range_mode, pub=pub, fs=fs)
+            st.plotly_chart(fig3d, use_container_width=True, config=dict(
+                scrollZoom=True, displaylogo=False,
+                modeBarButtonsToRemove=["lasso2d", "select2d"]))
+            e1, e2, e3 = st.columns(3)
+            e1.download_button("PNG 300 dpi", export_image(fig3d, "png"), "melt3d.png", "image/png")
+            e2.download_button("SVG (vector)", export_image(fig3d, "svg"), "melt3d.svg", "image/svg+xml")
+            e3.download_button("Interactive HTML", fig3d.to_html(include_plotlyjs="cdn"), "melt3d.html", "text/html")
             zs, _ = _z_coords(r, r["frames3d"][idx].shape[2])
             L, W, D = melt_pool_extent(r["frames3d"][idx], r["dx"], zs)
             c1, c2, c3 = st.columns(3)
@@ -362,11 +493,13 @@ def main():
                                             transition=dict(duration=0))],
                                             label=f.name, method="animate") for f in fig.frames],
                                             currentvalue=dict(prefix="t (ms): "))])
+            apply_theme(fig, fs=fs)
             st.plotly_chart(fig, use_container_width=True)
             st.caption("Dashed white line = solidus isotherm (1290 degC) -> melt-pool boundary.")
 
         with t3:
             f2 = go.Figure(go.Scatter(x=r["t"] * 1e3, y=r["peak"], name="T_peak"))
+            apply_theme(f2, fs=fs)
             for yy, nm in ((TS, "solidus"), (TL, "liquidus"), (2900, "approx. boiling")):
                 f2.add_hline(y=yy, line_dash="dash", annotation_text=nm)
             f2.update_layout(height=380, xaxis_title="t (ms)", yaxis_title="T_peak (degC)")
@@ -388,6 +521,7 @@ def main():
                 m = (np.arange(len(line)) < ipk) & (line > TS + 50) & (line < TS + 350)
                 G = np.polyfit(x[m] * 1e3, line[m], 1)[0] if m.sum() >= 3 else np.nan
                 f3 = go.Figure(go.Scatter(x=x * 1e3, y=line, name="centerline T(x) at laser-off"))
+                apply_theme(f3, fs=fs)
                 if m.sum() >= 3:
                     f3.add_trace(go.Scatter(x=x[m] * 1e3,
                                  y=np.polyval(np.polyfit(x[m] * 1e3, line[m], 1), x[m] * 1e3),
@@ -403,6 +537,7 @@ def main():
                 c2.metric("Probe cooling (Lagrangian)", f"{cool:.0f} degC/s")
                 c3.metric("v x G (Taylor check)", f"{r['v'] * 1e3 * G:.0f} degC/s")
             f4 = go.Figure(go.Scatter(x=r["t"] * 1e3, y=r["probe"], name="fixed probe T(t)"))
+            apply_theme(f4, fs=fs)
             f4.add_hline(y=TS, line_dash="dash"); f4.update_layout(height=300,
                          xaxis_title="t (ms)", yaxis_title="T_probe (degC)")
             st.plotly_chart(f4, use_container_width=True)
@@ -412,6 +547,7 @@ def main():
             amp = np.abs(rfft(sig * np.hanning(len(sig))))
             fr = rfftfreq(len(sig), r["dt"])
             f5 = go.Figure(go.Scatter(x=fr[1:], y=amp[1:]))
+            apply_theme(f5, fs=fs)
             f5.update_layout(height=340, xaxis_type="log", yaxis_type="log",
                              xaxis_title="frequency (Hz)", yaxis_title="|FFT(T_probe)|")
             if pulsed:

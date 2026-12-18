@@ -87,7 +87,6 @@ def apply_theme(fig, font="DejaVu Sans", fs=12, scene3d=False):
                   ticklen=6, tickwidth=1.2, tickcolor="#333",
                   tickfont=dict(size=fs + 2),
                   title_font=dict(size=fs + 4),
-                  title_standoff=16,
                   nticks=7)
         fig.update_layout(scene=dict(xaxis=ax, yaxis=ax, zaxis=ax))
     else:

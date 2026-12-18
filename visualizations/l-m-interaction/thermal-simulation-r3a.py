@@ -67,7 +67,6 @@ def colorscale(name, n=256):
 # ---------------- colorbar (units, fonts, ticks) ----------------
 def cbar(title="Temperature T (°C)", fs=12, thickness=15, length=0.82):
     return dict(title=dict(text=title, side="right", font=dict(size=fs + 2)),
-                title_standoff=10,
                 tickfont=dict(size=fs), tickformat=".0f", ticklen=5,
                 thickness=thickness, len=length, x=1.03, xpad=14,
                 outlinewidth=0, bgcolor="rgba(0,0,0,0)")

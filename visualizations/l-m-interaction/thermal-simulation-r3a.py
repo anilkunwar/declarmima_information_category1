@@ -66,9 +66,10 @@ def colorscale(name, n=256):
 
 # ---------------- colorbar (units, fonts, ticks) ----------------
 def cbar(title="Temperature T (°C)", fs=12, thickness=15, length=0.82):
-    return dict(title=dict(text=title, side="right", font=dict(size=fs)),
-                tickfont=dict(size=fs - 1), tickformat=".0f",
-                thickness=thickness, len=length, x=1.03, xpad=8,
+    return dict(title=dict(text=title, side="right", font=dict(size=fs + 2)),
+                title_standoff=10,
+                tickfont=dict(size=fs), tickformat=".0f", ticklen=5,
+                thickness=thickness, len=length, x=1.03, xpad=14,
                 outlinewidth=0, bgcolor="rgba(0,0,0,0)")
 
 # ---------------- global theme ----------------
@@ -83,7 +84,12 @@ def apply_theme(fig, font="DejaVu Sans", fs=12, scene3d=False):
         ax = dict(showbackground=True, backgroundcolor="rgb(250,250,252)",
                   gridcolor="#c9c9d2", zerolinecolor="#c9c9d2",
                   showline=True, linecolor="#333", linewidth=1.2,
-                  tickfont=dict(size=fs - 1), title_font=dict(size=fs))
+                  ticks="outside",
+                  ticklen=6, tickwidth=1.2, tickcolor="#333",
+                  tickfont=dict(size=fs + 2),
+                  title_font=dict(size=fs + 4),
+                  title_standoff=16,
+                  nticks=7)
         fig.update_layout(scene=dict(xaxis=ax, yaxis=ax, zaxis=ax))
     else:
         for a in ("xaxis", "yaxis"):
@@ -111,11 +117,11 @@ def scale_bar(x0, y0, z, length_mm, label="1 mm"):
                          line=dict(color="black", width=6), hoverinfo="skip",
                          showlegend=False),
             go.Scatter3d(x=[x0 + length_mm / 2], y=[y0], z=[z], mode="text",
-                         text=[label], textfont=dict(size=11, color="black"),
+                         text=[label], textfont=dict(size=13, color="black"),
                          hoverinfo="skip", showlegend=False)]
 
 # ---------------- export ----------------
-def export_image(fig, fmt="png", w=1400, h=850, scale=3):
+def export_image(fig, fmt="png", w=1600, h=1000, scale=3):
     kw = dict(format=fmt, width=w, height=h)
     if fmt == "png":
         kw["scale"] = scale          # ~300 DPI at print size
@@ -358,15 +364,18 @@ def build_3d_figure(r, idx, mode="Thermal shells", show_surface=True, show_traj=
     fig.update_layout(scene=dict(annotations=[dict(
         x=xs[pi], y=ys[pj], z=zs[pk], text="melt pool",
         showarrow=True, arrowhead=2, arrowsize=1.4, arrowcolor="#222",
-        ax=-70, ay=-40, font=dict(size=fs, color="#111"))]))
+        ax=-90, ay=-55, font=dict(size=fs + 3, color="#111"))]))
 
     fig.update_layout(
-        uirevision="melt3d", height=680, margin=dict(l=0, r=0, t=10, b=0),
+        uirevision="melt3d", height=720,
+        margin=dict(l=50, r=50, t=50, b=50),
         scene=dict(xaxis_title="x (mm)", yaxis_title="y (mm)",
                    zaxis_title="Depth z (mm)", zaxis=dict(autorange="reversed"),
                    aspectmode="data",
                    camera=dict(eye=dict(x=1.6, y=-1.4, z=0.9))),
-        legend=dict(orientation="h", y=1.03, x=0))
+        legend=dict(orientation="h", y=1.06, x=0,
+                    font=dict(size=fs + 1),
+                    bgcolor="rgba(255,255,255,0.85)"))
     apply_theme(fig, font="Times New Roman" if pub else "DejaVu Sans",
                     fs=fs, scene3d=True)
     return fig
@@ -418,7 +427,7 @@ def main():
         rev = st.checkbox("Reverse colormap", False)
         range_mode = st.selectbox("Color range", ["fixed 400–max", "T0–max", "auto (per frame)"])
         pub = st.toggle("Publication style (serif, 300 dpi export)", True)
-        fs = st.slider("Font size", 9, 55, 12)
+        fs = st.slider("Font size", 9, 20, 14)
         dx_um = st.select_slider("Grid dx (um)", [100, 125, 150, 200, 250], 125)
         run = st.button("Solve", type="primary")
 
@@ -453,7 +462,7 @@ def main():
             cmap = cmap_pick.split("  (")[0] + ("_r" if rev else "")
             fig3d = build_3d_figure(r, idx, mode=mode3d, cmap=cmap,
                                     range_mode=range_mode, pub=pub, fs=fs)
-            st.plotly_chart(fig3d, use_container_width=True, config=dict(
+            st.plotly_chart(fig3d, width="stretch", config=dict(
                 scrollZoom=True, displaylogo=False,
                 modeBarButtonsToRemove=["lasso2d", "select2d"]))
             e1, e2, e3 = st.columns(3)
@@ -494,7 +503,7 @@ def main():
                                             label=f.name, method="animate") for f in fig.frames],
                                             currentvalue=dict(prefix="t (ms): "))])
             apply_theme(fig, fs=fs)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
             st.caption("Dashed white line = solidus isotherm (1290 degC) -> melt-pool boundary.")
 
         with t3:
@@ -503,7 +512,7 @@ def main():
             for yy, nm in ((TS, "solidus"), (TL, "liquidus"), (2900, "approx. boiling")):
                 f2.add_hline(y=yy, line_dash="dash", annotation_text=nm)
             f2.update_layout(height=380, xaxis_title="t (ms)", yaxis_title="T_peak (degC)")
-            st.plotly_chart(f2, use_container_width=True)
+            st.plotly_chart(f2, width="stretch")
             c1, c2, c3 = st.columns(3)
             c1.metric("Max peak", f"{r['peak'].max():.0f} degC")
             on = r["t"] < r["t_on"] - 0.02
@@ -528,7 +537,7 @@ def main():
                                  name=f"tail fit {G:.0f} degC/mm", line=dict(dash="dot")))
                 f3.add_hline(y=TS, line_dash="dash"); f3.update_layout(height=340,
                              xaxis_title="x (mm)", yaxis_title="T (degC)")
-                st.plotly_chart(f3, use_container_width=True)
+                st.plotly_chart(f3, width="stretch")
                 dTdt = np.gradient(r["probe"], r["t"]); it = int(np.argmax(r["probe"]))
                 w = (r["probe"] > TS + 50) & (r["probe"] < TS + 350) & (np.arange(len(r["t"])) > it)
                 cool = dTdt[w].mean() if w.sum() > 3 else np.nan
@@ -540,7 +549,7 @@ def main():
             apply_theme(f4, fs=fs)
             f4.add_hline(y=TS, line_dash="dash"); f4.update_layout(height=300,
                          xaxis_title="t (ms)", yaxis_title="T_probe (degC)")
-            st.plotly_chart(f4, use_container_width=True)
+            st.plotly_chart(f4, width="stretch")
 
         with t5:
             sig = r["probe"] - r["probe"].mean()
@@ -553,7 +562,7 @@ def main():
             if pulsed:
                 f5.add_vline(x=1 / (period * 1e-3), line_dash="dash",
                              annotation_text="pulse frequency")
-            st.plotly_chart(f5, use_container_width=True)
+            st.plotly_chart(f5, width="stretch")
             st.caption("FFT here analyzes the FREQUENCY CONTENT of the thermal signal "
                        "(e.g., pulsed-laser modulation) - the peak temperature itself is max T(x,t).")
 

@@ -5,4 +5,4 @@ plotly
 scipy
 matplotlib
 scikit-image
-kaleido==0.2.1
+kaleido>=1

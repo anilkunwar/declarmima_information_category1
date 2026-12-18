@@ -359,10 +359,17 @@ def build_3d_figure(r, idx, mode="Thermal shells", show_surface=True, show_traj=
 
     # --- annotation pointing at the melt pool ---
     pi, pj, pk = np.unravel_index(np.argmax(vol), vol.shape)
+    # Adaptive label color: the text sits up-left of the peak (ax=-90, ay=-55 px);
+    # with the default camera that lands over the dark iso-surface when the pool
+    # is deep (use light font there) and over white paper when the peak is at the
+    # surface / outside the domain (use dark font). Sample that neighborhood:
+    di, dk = 6, 5
+    reg = vol[max(0, pi - di):pi, pj, max(0, pk - dk):pk]  # empty when pk == 0
+    ann_col = "white" if (reg.size and reg.max() > T_lo) else "#111"
     fig.update_layout(scene=dict(annotations=[dict(
         x=xs[pi], y=ys[pj], z=zs[pk], text="melt pool",
-        showarrow=True, arrowhead=2, arrowsize=1.4, arrowcolor="#222",
-        ax=-90, ay=-55, font=dict(size=fs + 3, color="#111"))]))
+        showarrow=True, arrowhead=2, arrowsize=1.4, arrowcolor=ann_col,
+        ax=-90, ay=-55, font=dict(size=fs + 3, color=ann_col))]))
 
     fig.update_layout(
         uirevision="melt3d", height=720,

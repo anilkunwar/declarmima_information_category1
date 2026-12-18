@@ -418,7 +418,7 @@ def main():
         rev = st.checkbox("Reverse colormap", False)
         range_mode = st.selectbox("Color range", ["fixed 400–max", "T0–max", "auto (per frame)"])
         pub = st.toggle("Publication style (serif, 300 dpi export)", True)
-        fs = st.slider("Font size", 9, 16, 12)
+        fs = st.slider("Font size", 9, 55, 12)
         dx_um = st.select_slider("Grid dx (um)", [100, 125, 150, 200, 250], 125)
         run = st.button("Solve", type="primary")
 

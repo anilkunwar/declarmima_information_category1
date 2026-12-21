@@ -515,7 +515,7 @@ elif view == "IPF Colored Map":
     st.sidebar.markdown("#### Figure styling")
     spine_lw = st.sidebar.slider("Border thickness (outer rectangle)",
                                  0.5, 6.0, 2.0, 0.5)
-    fontsize = st.sidebar.slider("Font size (ticks + labels)", 8, 24, 13, 1)
+    fontsize = st.sidebar.slider("Font size (ticks + labels)", 8, 54, 13, 1)
     key_scale = st.sidebar.slider("Color-key size", 0.10, 0.30, 0.20, 0.01)
     key_up = st.sidebar.slider("Color-key vertical position", 0.60, 0.92, 0.80, 0.01)
     show_kt = st.sidebar.checkbox("Show color-key title", value=False)

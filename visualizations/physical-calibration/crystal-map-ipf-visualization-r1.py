@@ -1,21 +1,13 @@
 
 """
-Crystal Map & IPF Visualization Studio
-======================================
-Enhanced Streamlit app built on orix + matplotlib.
-
-Visualizations included:
-  1. Phase map (with scalar overlays: dp, ci, ...)
-  2. IPF-X / IPF-Y / IPF-Z colored maps
-  3. Euler angle maps (phi1, Phi, phi2)
-  4. Pole figures (hkl selectable, up to 4 poles, both phases)
-  5. Inverse pole figures (X/Y/Z sample directions)
-  6. ODF sections in the fundamental zone (phi2 sections)
-  7. KAM map (kernel average misorientation) - local plastic strain proxy
-  8. Misorientation angle distribution
-  9. GB character map (low-angle / high-angle boundaries)
- 10. Confidence maps (dp / ci)
- 11. Unit cell & stereographic color key viewer
+Crystal Map & IPF Visualization Studio  (v2 - multi-phase safe)
+===============================================================
+Rules enforced throughout:
+  * NEVER call xmap.orientations on a multi-phase map:
+      - use xmap.rotations for pure rotation math (angle_with, ...)
+      - use xmap[phase_name] (single-phase sub-map) to get Orientation objects
+  * NEVER use phase.id: iterate xmap.phases_in_data for (id, phase) pairs,
+    or index the map by phase name.
 """
 import numpy as np
 import matplotlib.pyplot as plt
@@ -24,7 +16,7 @@ from io import BytesIO
 import streamlit as st
 from orix import data, plot
 from orix.vector import Vector3d
-from orix.quaternion import Orientation, Misorientation
+from orix.quaternion import Orientation
 
 # ------------------------------------------------------------------ config
 st.set_page_config(page_title="Crystal Map Studio", layout="wide")
@@ -47,39 +39,39 @@ def load_data():
 xmap = load_data()
 
 # ------------------------------------------------------------------ helpers
-def rgb_from_mask(orientations, mask, pg, direction):
-    """IPF color for masked orientations of one phase/point-group."""
-    ckey = plot.IPFColorKeyTSL(pg, direction=direction)
-    rgb = np.zeros((mask.sum(), 3))
-    rgb[:] = ckey.orientation2color(orientations[mask])
-    return rgb
+def phase_submap(phase_name):
+    """Single-phase CrystalMap -> safe .orientations access."""
+    sub = xmap[phase_name]
+    if sub.size == 0:
+        st.warning(f"No pixels of phase '{phase_name}' in the scan.")
+        return None
+    return sub
 
 def ipf_map(direction, title):
-    """Full IPF colored map with per-phase point groups + color key."""
+    """Full IPF colored map; per-phase color keys + stitched RGB array."""
     rgb_all = np.zeros((xmap.size, 3))
     pg_key = None
-    for pid, phase in xmap.phases_in_data:
+    for pid, phase in xmap.phases_in_data:          # ids come from PhaseList iteration
         mask = xmap.phase_id == pid
         if mask.sum() == 0:
             continue
         pg = phase.point_group
         pg_key = pg if pg_key is None else pg_key
-        rgb_all[mask] = rgb_from_mask(xmap.orientations, mask, pg, direction)
-    rgb_all[xmap.phase_id == -1] = 1.0          # unindexed -> white
+        sub = xmap[phase.name]                       # single-phase sub-map: safe
+        ckey = plot.IPFColorKeyTSL(pg, direction=direction)
+        rgb_all[mask] = ckey.orientation2color(sub.orientations)
+    rgb_all[xmap.phase_id == -1] = 1.0               # unindexed -> white
     fig = xmap.plot(rgb_all, return_figure=True)
     if pg_key is not None:
-        ax_key = fig.add_axes([0.72, 0.83, 0.24, 0.14], projection="ipf", symmetry=pg_key)
+        ax_key = fig.add_axes([0.72, 0.83, 0.24, 0.14],
+                              projection="ipf", symmetry=pg_key)
         ax_key.plot_ipf_color_key()
         ax_key.set_title(title, fontsize=10)
     return fig
 
-def scalar_map(prop_name, cmap="viridis"):
-    fig = xmap.plot(prop_name, cmap=cmap, return_figure=True)
-    return fig
-
 def euler_map(component):
     comp = {"phi1": 0, "Phi": 1, "phi2": 2}[component]
-    arr = xmap.rotations.to_euler(degrees=True)[:, comp]
+    arr = xmap.rotations.to_euler(degrees=True)[:, comp]   # rotations: always safe
     m = arr.reshape(xmap.shape)
     m[xmap.phase_id.reshape(xmap.shape) == -1] = np.nan
     fig, ax = plt.subplots()
@@ -90,9 +82,8 @@ def euler_map(component):
 
 # ------------------------------------------------------------------ KAM
 def kam_map(kernel=1, max_angle=5.0):
-    """Kernel Average Misorientation over a square neighborhood.
-    proxy for geometrically necessary dislocation density / strain."""
-    ori = xmap.orientations.reshape(xmap.shape)
+    """Kernel Average Misorientation - GND / plastic-strain proxy."""
+    ori = xmap.rotations.reshape(xmap.shape)        # rotations, not orientations
     pid = xmap.phase_id.reshape(xmap.shape)
     sy, sx = xmap.shape
     kam = np.full((sy, sx), np.nan)
@@ -106,7 +97,7 @@ def kam_map(kernel=1, max_angle=5.0):
                 for ii in range(max(0, i - kernel), min(sx, i + kernel + 1)):
                     if (jj, ii) == (j, i) or pid[jj, ii] == -1:
                         continue
-                    if pid[jj, ii] != pid[j, i]:      # skip cross-phase pairs
+                    if pid[jj, ii] != pid[j, i]:    # skip cross-phase pairs
                         continue
                     angs.append(ori[j, i].angle_with(ori[jj, ii], degrees=True))
                     n += 1
@@ -122,13 +113,11 @@ def kam_map(kernel=1, max_angle=5.0):
 
 # ------------------------------------------------------------------ GBs
 def gb_map(low_angle_deg=15.0):
-    """Low-angle (2–15°) vs high-angle (>15°) grain boundary map."""
-    ori = xmap.orientations.reshape(xmap.shape)
+    """Low-angle (2–θ°) vs high-angle (>θ°) grain boundary map."""
+    ori = xmap.rotations.reshape(xmap.shape)
     pid = xmap.phase_id.reshape(xmap.shape)
     sy, sx = xmap.shape
-    lagb = np.zeros((sy, sx, 3), float)          # RGB image
-    lagb[..., :] = 1.0
-    step = xmap.dx if hasattr(xmap, "dx") else 1
+    lagb = np.ones((sy, sx, 3), float)
     for j in range(sy - 1):
         for i in range(sx - 1):
             for (a, b) in [((j, i), (j, i + 1)), ((j, i), (j + 1, i))]:
@@ -148,7 +137,7 @@ def gb_map(low_angle_deg=15.0):
 
 # ------------------------------------------------------------------ misorientation hist
 def misorientation_hist(bins=60):
-    ori = xmap.orientations.reshape(xmap.shape)
+    ori = xmap.rotations.reshape(xmap.shape)
     pid = xmap.phase_id.reshape(xmap.shape)
     angs = []
     sy, sx = xmap.shape
@@ -168,40 +157,40 @@ def misorientation_hist(bins=60):
     return fig
 
 # ------------------------------------------------------------------ pole figures
-def pole_figure(hkls, phase_name, symmetry=None):
-    ph = xmap.phases[phase_name]
-    mask = xmap.phase_id == ph.id
-    if mask.sum() == 0:
-        st.warning("No pixels of this phase in the scan."); return None
-    pg = ph.point_group
-    ori = Orientation(xmap.orientations[mask].data, symmetry=pg)
+def pole_figure(hkls, phase_name):
+    sub = phase_submap(phase_name)
+    if sub is None:
+        return None
+    pg = sub.phases_in_data[0].point_group
+    ori = sub.orientations                     # safe: single-phase map
     fig = plt.figure(figsize=(3 * len(hkls), 3))
     for k, hkl in enumerate(hkls):
         ax = fig.add_subplot(1, len(hkls), k + 1, projection="stereographic")
         ax.pole_plot(ori, Vector3d(hkl), c="k", s=2, alpha=0.3)
-        ax.set_labels(f"{hkl[0]}{hkl[1]}{hkl[2]}", fontsize=9)
+        ax.set_title(f"({hkl[0]} {hkl[1]} {hkl[2]})", fontsize=9)
     fig.suptitle(f"Pole figures — {phase_name} ({pg.name})", y=1.02)
     return fig
 
 def inverse_pole_figure(directions, phase_name):
-    ph = xmap.phases[phase_name]
-    mask = xmap.phase_id == ph.id
-    pg = ph.point_group
-    ori = Orientation(xmap.orientations[mask].data, symmetry=pg)
+    sub = phase_submap(phase_name)
+    if sub is None:
+        return None
+    pg = sub.phases_in_data[0].point_group
+    ori = sub.orientations
     fig = plt.figure(figsize=(3 * len(directions), 3))
     for k, d in enumerate(directions):
         ax = fig.add_subplot(1, len(directions), k + 1, projection="ipf", symmetry=pg)
         ax.scatter(ori, c="k", s=2, alpha=0.3, direction=d)
-        ax.set_title(f"IPF-{ 'XYZ'[k] }", fontsize=9)
+        ax.set_title(f"IPF-{'XYZ'[k]}", fontsize=9)
     fig.suptitle(f"Inverse pole figures — {phase_name}", y=1.02)
     return fig
 
 # ------------------------------------------------------------------ ODF
 def odf_sections(phase_name, n_sections=4):
-    ph = xmap.phases[phase_name]
-    mask = xmap.phase_id == ph.id
-    pg = ph.point_group
-    ori = Orientation(xmap.orientations[mask].data, symmetry=pg)
+    sub = phase_submap(phase_name)
+    if sub is None:
+        return None
+    ori = sub.orientations
     fig = ori.plot("phi2", figure_kwargs=dict(figsize=(10, 3)),
                    projection="axangle", n_sections=n_sections)
     return fig
@@ -223,12 +212,15 @@ fig = None
 info = None
 
 if view == "Phase Map":
-    props = [p for p in xmap.prop if p != "pq"] if hasattr(xmap, "prop") else ["dp"]
     st.subheader("Phase Map")
-    overlay = st.sidebar.selectbox("Scalar overlay", ["dp"] +
-                                   [p for p in props if p != "dp"])
-    fig = xmap.plot(overlay=overlay, return_figure=True)
-    info = f"Overlay: `{overlay}` — dot product (dp) ~ pattern match quality; higher = more reliable indexing."
+    overlay = st.sidebar.selectbox("Scalar overlay", ["dp", "ci"])
+    if overlay in xmap.prop:
+        fig = xmap.plot(overlay=overlay, return_figure=True)
+    else:
+        fig = xmap.plot(return_figure=True)
+        st.caption(f"Property '{overlay}' not present — showing plain phase map.")
+    info = ("Overlay: `dp` = dot product (pattern match quality, higher = more reliable "
+            "indexing); `ci` = confidence index.")
 
 elif view == "IPF Colored Map":
     st.subheader("Inverse Pole Figure colored map")
@@ -237,9 +229,9 @@ elif view == "IPF Colored Map":
     d = {"X": Vector3d.xvector(), "Y": Vector3d.yvector(),
          "Z": Vector3d.zvector()}[axis]
     fig = ipf_map(d, f"IPF-{axis}")
-    info = ("IPF coloring: RGB is mapped from the inverse pole figure (standard "
-            "triangle for cubic: [001] red → [101] green → [111] blue). Same color = same "
-            "crystal direction along the chosen sample axis, i.e. similarly oriented grains.")
+    info = ("IPF coloring: RGB is mapped from the inverse pole figure (standard triangle "
+            "for cubic: [001] red → [101] green → [111] blue). Same color = same crystal "
+            "direction along the chosen sample axis.")
 
 elif view == "Euler Maps":
     st.subheader("Bunge Euler angle maps")
@@ -250,11 +242,12 @@ elif view == "Euler Maps":
 
 elif view == "Pole Figures":
     st.subheader("Pole figures")
-    names = xmap.phases_in_data.names
+    names = list(xmap.phases_in_data.names)
     pname = st.sidebar.selectbox("Phase", names)
     hkls_txt = st.sidebar.text_input("Poles (comma-separated hkl triplets)",
                                      value="1 1 1, 2 0 0, 2 2 0, 1 1 0")
-    hkls = [tuple(int(v) for v in t.replace(",", " ").split()) for t in hkls_txt.split(",")]
+    hkls = [tuple(int(v) for v in t.replace(",", " ").split())
+            for t in hkls_txt.split(",")]
     hkls = [h for h in hkls if len(h) == 3][:4]
     fig = pole_figure(hkls, pname)
     info = ("Equal-angle stereographic projection of crystal plane normals. Clusters = "
@@ -262,7 +255,7 @@ elif view == "Pole Figures":
 
 elif view == "Inverse Pole Figures":
     st.subheader("Inverse pole figures (scatter)")
-    names = xmap.phases_in_data.names
+    names = list(xmap.phases_in_data.names)
     pname = st.sidebar.selectbox("Phase", names)
     dirs = st.sidebar.multiselect("Sample directions", ["X", "Y", "Z"], default=["Z"])
     if not dirs:
@@ -271,11 +264,11 @@ elif view == "Inverse Pole Figures":
             Vector3d.yvector() if d == "Y" else Vector3d.zvector() for d in dirs]
     fig = inverse_pole_figure(dvec, pname)
     info = ("Each point is one pixel orientation projected into the crystal fundamental "
-            "zone for the given sample direction — complementary view to the colored map.")
+            "zone for the given sample direction.")
 
 elif view == "ODF Sections":
     st.subheader("Orientation Distribution Function — φ₂ sections")
-    names = xmap.phases_in_data.names
+    names = list(xmap.phases_in_data.names)
     pname = st.sidebar.selectbox("Phase", names)
     n = st.sidebar.slider("Number of φ₂ sections", 2, 8, 4)
     fig = odf_sections(pname, n)
@@ -299,16 +292,17 @@ elif view == "Grain Boundaries":
     la = st.sidebar.slider("LAGB/HAGB threshold (°)", 5.0, 30.0, 15.0, 1.0)
     with st.spinner("Detecting boundaries..."):
         fig = gb_map(la)
-    info = "Blue = low-angle GB (2°–threshold): subgrain walls / recovered structure. Red = high-angle GB."
+    info = ("Blue = low-angle GB (2°–threshold): subgrain walls / recovered structure. "
+            "Red = high-angle GB.")
 
 elif view == "IPF Color Key":
     st.subheader("IPF color key (TSL lookup)")
-    names = xmap.phases_in_data.names
+    names = list(xmap.phases_in_data.names)
     pname = st.sidebar.selectbox("Phase", names)
     axis = st.sidebar.selectbox("Direction", ["Z", "Y", "X"])
     d = {"X": Vector3d.xvector(), "Y": Vector3d.yvector(),
          "Z": Vector3d.zvector()}[axis]
-    pg = xmap.phases[pname].point_group
+    pg = xmap[pname].phases_in_data[0].point_group
     fig = plt.figure(figsize=(6, 6))
     plot.IPFColorKeyTSL(pg, direction=d).plot()
 

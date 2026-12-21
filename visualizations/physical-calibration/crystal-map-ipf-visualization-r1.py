@@ -1,4 +1,3 @@
-
 """
 Crystal Map & IPF Visualization Studio  (v2 - multi-phase safe)
 ===============================================================
@@ -32,8 +31,14 @@ plt.rcParams.update({"figure.figsize": (8, 6), "font.size": 11,
 def load_data():
     with st.spinner("Loading / downloading SDSS Ferrite/Austenite sample..."):
         xmap = data.sdss_ferrite_austenite(allow_download=True)
-        xmap.phases[1].space_group = 225   # austenite  Fm-3m
-        xmap.phases[2].space_group = 229   # ferrite    Im-3m
+        # Assign space groups by phase NAME (robust to phase ordering).
+        # phases_in_data yields (phase_id, Phase) pairs.
+        for pid, phase in xmap.phases_in_data:
+            nm = phase.name.lower()
+            if "austenite" in nm:
+                phase.space_group = 225   # Fm-3m
+            elif "ferrite" in nm:
+                phase.space_group = 229   # Im-3m
     return xmap
 
 xmap = load_data()
@@ -46,6 +51,15 @@ def phase_submap(phase_name):
         st.warning(f"No pixels of phase '{phase_name}' in the scan.")
         return None
     return sub
+
+def _axis_label(v):
+    """Return 'X', 'Y', or 'Z' for a cardinal Vector3d."""
+    c = np.asarray(v.data).ravel()
+    if abs(c[2]) >= abs(c[0]) and abs(c[2]) >= abs(c[1]):
+        return "Z"
+    if abs(c[1]) >= abs(c[0]):
+        return "Y"
+    return "X"
 
 def ipf_map(direction, title,
             spine_lw=2.0, fontsize=13,
@@ -80,12 +94,21 @@ def ipf_map(direction, title,
         ax_key = fig.add_axes([key_left, key_bottom, key_w, key_h],
                               projection="ipf", symmetry=pg_key)
         ax_key.plot_ipf_color_key()
+
+        # ---- FIX: kill orix's automatic symmetry-name label ("m-3m") ----
+        ax_key.set_title("")                    # clears the default title
+        for t in list(ax_key.texts):            # also strip it if drawn as a text
+            if t.get_text() == pg_key.name:
+                t.remove()
+
         for s in ax_key.spines.values():        # match key box thickness
             s.set_linewidth(spine_lw)
         for t in ax_key.texts:                  # enlarge [001]/[101]/[111]
             t.set_fontsize(fontsize)
-        if show_key_title:
-            ax_key.set_title("IPF key", fontsize=fontsize, y=1.10)
+
+        if show_key_title:                      # re-add symmetry name in a SAFE corner
+            ax_key.text(0.02, 1.02, pg_key.name, transform=ax_key.transAxes,
+                        fontsize=fontsize, ha="left", va="bottom")
     return fig
 
 def euler_map(component):
@@ -93,36 +116,67 @@ def euler_map(component):
     arr = xmap.rotations.to_euler(degrees=True)[:, comp]   # rotations: always safe
     m = arr.reshape(xmap.shape)
     m[xmap.phase_id.reshape(xmap.shape) == -1] = np.nan
+
+    if component == "Phi":
+        vmin, vmax, cmap = 0.0, 180.0, "viridis"
+    else:
+        vmin, vmax, cmap = 0.0, 360.0, "hsv"
+
     fig, ax = plt.subplots()
-    im = ax.imshow(m, cmap="hsv", origin="upper")
+    im = ax.imshow(m, cmap=cmap, origin="upper", vmin=vmin, vmax=vmax)
     fig.colorbar(im, ax=ax, label=f"{component} (°)")
     ax.set_title(f"Euler {component} map")
     return fig
 
 # ------------------------------------------------------------------ KAM
 def kam_map(kernel=1, max_angle=5.0):
-    """Kernel Average Misorientation - GND / plastic-strain proxy."""
-    ori = xmap.rotations.reshape(xmap.shape)        # rotations, not orientations
-    pid = xmap.phase_id.reshape(xmap.shape)
+    """Kernel Average Misorientation - GND / plastic-strain proxy (vectorised)."""
     sy, sx = xmap.shape
-    kam = np.full((sy, sx), np.nan)
-    for j in range(sy):
-        j0, j1 = max(0, j - kernel), min(sy, j + kernel + 1)
-        for i in range(sx):
-            if pid[j, i] == -1:
+    ori = xmap.rotations                         # 1D Rotation (safe)
+    pid = xmap.phase_id                          # 1D int array
+
+    # Grid of flat indices so we can build neighbour-pair index arrays.
+    idx_grid = np.arange(sy * sx).reshape((sy, sx))
+
+    angles_sum = np.zeros(sy * sx)
+    counts = np.zeros(sy * sx, dtype=int)
+
+    for dj in range(-kernel, kernel + 1):
+        for di in range(-kernel, kernel + 1):
+            if dj == 0 and di == 0:
                 continue
-            angs, n = [], 0
-            for jj in range(j0, j1):
-                for ii in range(max(0, i - kernel), min(sx, i + kernel + 1)):
-                    if (jj, ii) == (j, i) or pid[jj, ii] == -1:
-                        continue
-                    if pid[jj, ii] != pid[j, i]:    # skip cross-phase pairs
-                        continue
-                    angs.append(ori[j, i].angle_with(ori[jj, ii], degrees=True))
-                    n += 1
-            if n:
-                kam[j, i] = np.mean(angs)
-    kam = np.clip(kam, 0, max_angle)
+
+            if dj >= 0:
+                j1, j2 = slice(0, sy - dj), slice(dj, sy)
+            else:
+                j1, j2 = slice(-dj, sy), slice(0, sy + dj)
+            if di >= 0:
+                i1, i2 = slice(0, sx - di), slice(di, sx)
+            else:
+                i1, i2 = slice(-di, sx), slice(0, sx + di)
+
+            if j1.stop <= j1.start or i1.stop <= i1.start:
+                continue
+
+            idx1 = idx_grid[j1, i1].ravel()
+            idx2 = idx_grid[j2, i2].ravel()
+
+            p1 = pid[idx1]
+            p2 = pid[idx2]
+            valid = (p1 == p2) & (p1 != -1)
+            if not valid.any():
+                continue
+
+            idx1_v = idx1[valid]
+            idx2_v = idx2[valid]
+            angs = ori[idx1_v].angle_with(ori[idx2_v], degrees=True)
+
+            angles_sum[idx1_v] += angs
+            counts[idx1_v] += 1
+
+    kam = np.where(counts > 0, angles_sum / np.maximum(counts, 1), np.nan)
+    kam = np.clip(kam, 0, max_angle).reshape((sy, sx))
+
     fig, ax = plt.subplots()
     im = ax.imshow(kam, cmap="hot_r", origin="upper")
     fig.colorbar(im, ax=ax, label="KAM (°)")
@@ -132,40 +186,88 @@ def kam_map(kernel=1, max_angle=5.0):
 
 # ------------------------------------------------------------------ GBs
 def gb_map(low_angle_deg=15.0):
-    """Low-angle (2–θ°) vs high-angle (>θ°) grain boundary map."""
-    ori = xmap.rotations.reshape(xmap.shape)
-    pid = xmap.phase_id.reshape(xmap.shape)
+    """Low-angle (2–θ°) vs high-angle (>θ°) grain boundary map (vectorised)."""
     sy, sx = xmap.shape
-    lagb = np.ones((sy, sx, 3), float)
-    for j in range(sy - 1):
-        for i in range(sx - 1):
-            for (a, b) in [((j, i), (j, i + 1)), ((j, i), (j + 1, i))]:
-                if pid[a] == -1 or pid[b] == -1 or pid[a] != pid[b]:
-                    continue
-                ang = ori[a].angle_with(ori[b], degrees=True)
-                if ang >= 2.0:
-                    lagb[a] = [0, 0, 1] if ang < low_angle_deg else [1, 0, 0]
+    ori = xmap.rotations
+    pid = xmap.phase_id
+    idx_grid = np.arange(sy * sx).reshape((sy, sx))
+
+    lagb = np.ones((sy, sx, 3), float)           # white background
+
+    # ---- horizontal neighbour pairs: (j, i) vs (j, i+1) ----
+    h1 = idx_grid[:, :-1]
+    h2 = idx_grid[:, 1:]
+    p1 = pid[h1]; p2 = pid[h2]
+    valid_h = (p1 == p2) & (p1 != -1)
+
+    if valid_h.any():
+        ang_h = ori[h1[valid_h]].angle_with(ori[h2[valid_h]], degrees=True)
+        vj, vi = np.where(valid_h)
+        hagb = ang_h >= low_angle_deg
+        lagb_m = (ang_h >= 2.0) & (ang_h < low_angle_deg)
+        lagb[vj[hagb],  vi[hagb]]  = [1, 0, 0]
+        lagb[vj[lagb_m], vi[lagb_m]] = [0, 0, 1]
+
+    # ---- vertical neighbour pairs: (j, i) vs (j+1, i) ----
+    v1 = idx_grid[:-1, :]
+    v2 = idx_grid[1:, :]
+    p1v = pid[v1]; p2v = pid[v2]
+    valid_v = (p1v == p2v) & (p1v != -1)
+
+    if valid_v.any():
+        ang_v = ori[v1[valid_v]].angle_with(ori[v2[valid_v]], degrees=True)
+        vj, vi = np.where(valid_v)
+        hagb = ang_v >= low_angle_deg
+        lagb_m = (ang_v >= 2.0) & (ang_v < low_angle_deg)
+        lagb[vj[hagb],  vi[hagb]]  = [1, 0, 0]
+        lagb[vj[lagb_m], vi[lagb_m]] = [0, 0, 1]
+
     fig, ax = plt.subplots()
     ax.imshow(lagb, origin="upper", interpolation="nearest")
     from matplotlib.patches import Patch
-    ax.legend(handles=[Patch(color=[0, 0, 1], label=f"LAGB 2–{low_angle_deg:.0f}°"),
-                       Patch(color=[1, 0, 0], label=f"HAGB >{low_angle_deg:.0f}°")],
+    ax.legend(handles=[Patch(facecolor=(0, 0, 1), label=f"LAGB 2–{low_angle_deg:.0f}°"),
+                       Patch(facecolor=(1, 0, 0), label=f"HAGB >{low_angle_deg:.0f}°")],
               loc="upper right", fontsize=8)
     ax.set_title("Grain boundary character map")
     return fig
 
 # ------------------------------------------------------------------ misorientation hist
 def misorientation_hist(bins=60):
-    ori = xmap.rotations.reshape(xmap.shape)
-    pid = xmap.phase_id.reshape(xmap.shape)
-    angs = []
+    """Neighbour misorientation distribution (vectorised)."""
     sy, sx = xmap.shape
-    for j in range(sy - 1):
-        for i in range(sx - 1):
-            if pid[j, i] != -1:
-                for b in ((j, i + 1), (j + 1, i)):
-                    if pid[b] != -1 and pid[b] == pid[j, i]:
-                        angs.append(ori[j, i].angle_with(ori[b], degrees=True))
+    ori = xmap.rotations
+    pid = xmap.phase_id
+    idx_grid = np.arange(sy * sx).reshape((sy, sx))
+
+    angs_list = []
+
+    # horizontal
+    h1 = idx_grid[:, :-1]; h2 = idx_grid[:, 1:]
+    p1 = pid[h1]; p2 = pid[h2]
+    valid_h = (p1 == p2) & (p1 != -1)
+    if valid_h.any():
+        angs_list.append(
+            ori[h1[valid_h]].angle_with(ori[h2[valid_h]], degrees=True)
+        )
+
+    # vertical
+    v1 = idx_grid[:-1, :]; v2 = idx_grid[1:, :]
+    p1v = pid[v1]; p2v = pid[v2]
+    valid_v = (p1v == p2v) & (p1v != -1)
+    if valid_v.any():
+        angs_list.append(
+            ori[v1[valid_v]].angle_with(ori[v2[valid_v]], degrees=True)
+        )
+
+    if not angs_list:
+        st.warning("No valid neighbour pairs found.")
+        return None
+
+    angs = np.concatenate(angs_list)
+    if angs.size == 0:
+        st.warning("No valid neighbour pairs found.")
+        return None
+
     fig, ax = plt.subplots()
     ax.hist(angs, bins=bins, color="steelblue", edgecolor="k")
     ax.set_xlabel("Misorientation angle (°)")
@@ -177,23 +279,21 @@ def misorientation_hist(bins=60):
 
 # ------------------------------------------------------------------ pole figures
 def pole_figure(hkls, phase_name):
-    """Documented orix recipe: Miller -> symmetrise -> ori.inv().outer(g)
-    -> poles.scatter(projection='stereographic')."""
+    """Pole figures via the documented orix recipe:
+       Miller -> symmetrise -> ori.inv() * g -> stereographic scatter."""
     sub = phase_submap(phase_name)
     if sub is None:
         return None
-    phase = xmap.phases[phase_name]              # name-keyed PhaseList access
+    phase = xmap.phases[phase_name]
     pg = phase.point_group
     ori = sub.orientations                       # safe: single-phase sub-map
 
     figures = []
     for hkl in hkls:
-        # crystallographic direction + all symmetry-equivalent poles
         g = Miller(hkl=hkl, phase=phase)
         g = g.symmetrise(unique=True)
-        # transform crystal directions into sample coordinates
-        poles = ori.inv().outer(g)
-        # stereographic pole figure via the documented Vector3d.scatter API
+        # crystal directions -> sample directions (orix convention)
+        poles = ori.inv() * g
         fig_pole = poles.scatter(
             projection="stereographic",
             hemisphere="both",
@@ -225,16 +325,38 @@ def pole_figure(hkls, phase_name):
     return combined
 
 def inverse_pole_figure(directions, phase_name):
+    """
+    Inverse pole figures for selected sample directions.
+
+    orix rule: `projection`, `symmetry`, `direction` configure the IPF axis
+    at add_subplot() time. Only Matplotlib keywords (c, s, alpha, ...) go
+    to ax.scatter(). Nothing else.
+    """
     sub = phase_submap(phase_name)
     if sub is None:
         return None
-    pg = xmap.phases[phase_name].point_group
-    ori = sub.orientations
-    fig = plt.figure(figsize=(3 * len(directions), 3))
+
+    phase = xmap.phases[phase_name]
+    pg = phase.point_group.laue           # Laue symmetry for IPF
+    ori = sub.orientations                # safe: single-phase sub-map
+
+    if len(directions) == 0:
+        st.warning("Select at least one sample direction.")
+        return None
+
+    fig = plt.figure(figsize=(4.5 * len(directions), 4.5))
     for k, d in enumerate(directions):
-        ax = fig.add_subplot(1, len(directions), k + 1, projection="ipf", symmetry=pg)
-        ax.scatter(ori, c="k", s=2, alpha=0.3, direction=d)
-        ax.set_title(f"IPF-{'XYZ'[k]}", fontsize=9)
+        ax = fig.add_subplot(
+            1,
+            len(directions),
+            k + 1,
+            projection="ipf",
+            symmetry=pg,
+            direction=d,
+        )
+        ax.scatter(ori, c="black", s=2, alpha=0.3)
+        ax.set_title(f"IPF-{_axis_label(d)}", fontsize=11)
+
     fig.suptitle(f"Inverse pole figures — {phase_name}", y=1.02)
     return fig
 

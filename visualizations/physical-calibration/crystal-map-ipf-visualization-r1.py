@@ -161,7 +161,7 @@ def pole_figure(hkls, phase_name):
     sub = phase_submap(phase_name)
     if sub is None:
         return None
-    pg = sub.phases_in_data[0].point_group
+    pg = xmap.phases[phase_name].point_group   # name-keyed: PhaseList ids may not start at 0
     ori = sub.orientations                     # safe: single-phase map
     fig = plt.figure(figsize=(3 * len(hkls), 3))
     for k, hkl in enumerate(hkls):
@@ -175,7 +175,7 @@ def inverse_pole_figure(directions, phase_name):
     sub = phase_submap(phase_name)
     if sub is None:
         return None
-    pg = sub.phases_in_data[0].point_group
+    pg = xmap.phases[phase_name].point_group
     ori = sub.orientations
     fig = plt.figure(figsize=(3 * len(directions), 3))
     for k, d in enumerate(directions):
@@ -302,7 +302,7 @@ elif view == "IPF Color Key":
     axis = st.sidebar.selectbox("Direction", ["Z", "Y", "X"])
     d = {"X": Vector3d.xvector(), "Y": Vector3d.yvector(),
          "Z": Vector3d.zvector()}[axis]
-    pg = xmap[pname].phases_in_data[0].point_group
+    pg = xmap.phases[pname].point_group
     fig = plt.figure(figsize=(6, 6))
     plot.IPFColorKeyTSL(pg, direction=d).plot()
 

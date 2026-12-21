@@ -20,9 +20,11 @@ Category Name - Prototype I-VI.  1,048,576 tokens (1M tokens)
 
 [![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v3.a-purple)](https://laser-microstructure-concept-graph-text-vision-based-reasoning3a.streamlit.app/) (multimodal qwen4:35b performing the role of LLM and VLM,  1,048,576 tokens (1M tokens) input, json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
 
-Category Name - Config A-F.  Max. 1.5M Tokens (Upgraded from Version 2a)
+Category Name - Config A-F (Fully implemented after r4a).  Max. 1.5M Tokens (Upgraded from Version 2a).
 
 [![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v4-green)](https://laser-microstructure-concept-graph-text-vision-based-reasoning4.streamlit.app/) (multimodal qwen4:35b performing the role of LLM and VLM,1,048,576 tokens (1M tokens)  json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
+
+[![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v4a-green)](https://laser-microstructure-concept-graph-text-vision-based-reasoning4a.streamlit.app/) (multimodal qwen4:35b performing the role of LLM and VLM,1,048,576 tokens (1M tokens)  json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
 
 
 

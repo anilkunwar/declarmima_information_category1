@@ -15,7 +15,7 @@ from io import BytesIO
 
 import streamlit as st
 from orix import data, plot
-from orix.vector import Vector3d
+from orix.vector import Vector3d, Miller
 from orix.quaternion import Orientation
 
 # ------------------------------------------------------------------ config
@@ -158,18 +158,52 @@ def misorientation_hist(bins=60):
 
 # ------------------------------------------------------------------ pole figures
 def pole_figure(hkls, phase_name):
+    """Documented orix recipe: Miller -> symmetrise -> ori.inv().outer(g)
+    -> poles.scatter(projection='stereographic')."""
     sub = phase_submap(phase_name)
     if sub is None:
         return None
-    pg = xmap.phases[phase_name].point_group   # name-keyed: PhaseList ids may not start at 0
-    ori = sub.orientations                     # safe: single-phase map
-    fig = plt.figure(figsize=(3 * len(hkls), 3))
-    for k, hkl in enumerate(hkls):
-        ax = fig.add_subplot(1, len(hkls), k + 1, projection="stereographic")
-        ax.pole_plot(ori, Vector3d(hkl), c="k", s=2, alpha=0.3)
-        ax.set_title(f"({hkl[0]} {hkl[1]} {hkl[2]})", fontsize=9)
-    fig.suptitle(f"Pole figures — {phase_name} ({pg.name})", y=1.02)
-    return fig
+    phase = xmap.phases[phase_name]              # name-keyed PhaseList access
+    pg = phase.point_group
+    ori = sub.orientations                       # safe: single-phase sub-map
+
+    figures = []
+    for hkl in hkls:
+        # crystallographic direction + all symmetry-equivalent poles
+        g = Miller(hkl=hkl, phase=phase)
+        g = g.symmetrise(unique=True)
+        # transform crystal directions into sample coordinates
+        poles = ori.inv().outer(g)
+        # stereographic pole figure via the documented Vector3d.scatter API
+        fig_pole = poles.scatter(
+            projection="stereographic",
+            hemisphere="both",
+            axes_labels=["X", "Y"],
+            figure_kwargs={"figsize": (5, 5)},
+            c="black", s=2, alpha=0.15, grid=True,
+            return_figure=True,
+        )
+        fig_pole.axes[0].set_title(f"Pole Figure ({hkl[0]} {hkl[1]} {hkl[2]})")
+        figures.append(fig_pole)
+
+    # stitch individual pole figures into one publication-style row
+    from PIL import Image
+    images = []
+    for f in figures:
+        buf = BytesIO()
+        f.savefig(buf, format="png", dpi=180, bbox_inches="tight")
+        buf.seek(0)
+        images.append(Image.open(buf).convert("RGB").copy())
+        plt.close(f)
+    combined, axes = plt.subplots(1, len(images), figsize=(5 * len(images), 5))
+    if len(images) == 1:
+        axes = [axes]
+    for ax, img in zip(axes, images):
+        ax.imshow(img)
+        ax.axis("off")
+    combined.suptitle(f"Pole Figures — {phase_name} ({pg.name})", fontsize=14)
+    combined.tight_layout()
+    return combined
 
 def inverse_pole_figure(directions, phase_name):
     sub = phase_submap(phase_name)

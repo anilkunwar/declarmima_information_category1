@@ -135,7 +135,6 @@ def kam_map(kernel=1, max_angle=5.0):
     ori = xmap.rotations                         # 1D Rotation (safe)
     pid = xmap.phase_id                          # 1D int array
 
-    # Grid of flat indices so we can build neighbour-pair index arrays.
     idx_grid = np.arange(sy * sx).reshape((sy, sx))
 
     angles_sum = np.zeros(sy * sx)
@@ -361,13 +360,121 @@ def inverse_pole_figure(directions, phase_name):
     return fig
 
 # ------------------------------------------------------------------ ODF
-def odf_sections(phase_name, n_sections=4):
+def odf_sections(phase_name, n_sections=4, bins=(72, 36, 72)):
+    """
+    ODF sections (φ₂) computed as an MRD-normalised Euler-space histogram.
+
+    Output:
+      * φ₂ sections (columns)
+      * Orientation density in multiples of random distribution (MRD)
+      * Correct Haar-volume normalisation for Bunge Euler space:
+            dV = (1 / 8π²) · sin(Φ) · dφ₁ · dΦ · dφ₂
+
+    Notes
+    -----
+    * Binned empirical ODF estimate (not kernel-smoothed on SO(3)).
+    * Full Euler space; no crystal-symmetry folding into the fundamental zone.
+    * MRD = 1 corresponds to a uniform (random) orientation distribution.
+    """
     sub = phase_submap(phase_name)
     if sub is None:
         return None
+
     ori = sub.orientations
-    fig = ori.plot("phi2", figure_kwargs=dict(figsize=(10, 3)),
-                   projection="axangle", n_sections=n_sections)
+    # Bunge Euler angles in radians (orix default: degrees=False)
+    euler = np.asarray(ori.to_euler(), dtype=float).reshape(-1, 3)
+    valid = np.all(np.isfinite(euler), axis=1)
+    euler = euler[valid]
+    if len(euler) == 0:
+        st.warning("No valid orientations available for ODF calculation.")
+        return None
+
+    # Wrap into canonical ranges
+    phi1 = np.mod(euler[:, 0], 2 * np.pi)
+    Phi  = np.clip(euler[:, 1], 0.0, np.pi)
+    phi2 = np.mod(euler[:, 2], 2 * np.pi)
+
+    N = len(phi1)
+    b1, bP, b2 = int(bins[0]), int(bins[1]), int(bins[2])
+
+    phi1_edges = np.linspace(0.0, 2 * np.pi, b1 + 1)
+    Phi_edges  = np.linspace(0.0, np.pi,     bP + 1)
+    phi2_edges = np.linspace(0.0, 2 * np.pi, b2 + 1)
+
+    # 3-D histogram in Euler space: H[i, j, k] corresponds to bin (phi1_i, Phi_j, phi2_k)
+    H, _ = np.histogramdd(
+        np.column_stack([phi1, Phi, phi2]),
+        bins=[phi1_edges, Phi_edges, phi2_edges],
+    )
+
+    # Haar-measure normalisation -----------------------------------------
+    dphi1 = 2.0 * np.pi / b1
+    dPhi  = np.pi       / bP
+    dphi2 = 2.0 * np.pi / b2
+    bin_vol = dphi1 * dPhi * dphi2
+
+    Phi_centers = 0.5 * (Phi_edges[:-1] + Phi_edges[1:])
+    # guard against sin(0) = 0 and sin(π) ≈ 0 at the poles
+    sin_Phi = np.maximum(np.sin(Phi_centers), 1e-6)
+
+    # Expected counts for a random (uniform) orientation distribution:
+    #   expected(φ₁, Φ, φ₂) = N · sin(Φ)/(8π²) · Δφ₁ ΔΦ Δφ₂
+    expected = N * (sin_Phi[None, :, None] * bin_vol) / (8.0 * np.pi ** 2)
+    MRD = H / expected
+
+    # Select φ₂ sections (bin indices) evenly spaced across [0, 2π) ----
+    n_sections = int(min(max(1, n_sections), b2))
+    section_idx = np.unique(
+        np.linspace(0, b2 - 1, n_sections).astype(int)
+    )
+    n_plot = len(section_idx)
+
+    fig, axes = plt.subplots(
+        1, n_plot,
+        figsize=(3.4 * n_plot, 4.6),
+        sharey=True,
+    )
+    if n_plot == 1:
+        axes = [axes]
+    else:
+        axes = list(axes)
+
+    # Robust colour ceiling: 99th percentile of the finite MRD values
+    finite_vals = MRD[np.isfinite(MRD)]
+    vmax = float(np.percentile(finite_vals, 99)) if finite_vals.size else 1.0
+    if not np.isfinite(vmax) or vmax <= 0:
+        vmax = 1.0
+
+    im = None
+    for ax, idx in zip(axes, section_idx):
+        # MRD[:, :, idx] has shape (b1, bP) = (phi1, Phi).
+        # imshow expects (row, col) = (y, x) = (Phi, phi1), so transpose.
+        slice_2d = MRD[:, :, idx].T
+        im = ax.imshow(
+            slice_2d,
+            origin="lower",
+            extent=[0, 360, 0, 180],
+            cmap="viridis",
+            aspect="auto",
+            vmin=0.0,
+            vmax=vmax,
+            interpolation="nearest",
+        )
+        phi2_deg = np.degrees(0.5 * (phi2_edges[idx] + phi2_edges[idx + 1]))
+        ax.set_title(f"φ₂ = {phi2_deg:.0f}°", fontsize=11)
+        ax.set_xlabel("φ₁ (°)")
+        ax.set_xticks([0, 90, 180, 270, 360])
+        ax.set_yticks([0, 60, 120, 180])
+
+    axes[0].set_ylabel("Φ (°)")
+
+    fig.colorbar(im, ax=axes, label="MRD (× random)", shrink=0.85)
+    fig.suptitle(
+        f"ODF sections — {phase_name}   "
+        f"(MRD-normalised, full Euler space, no symmetry folding)",
+        fontsize=12, y=1.02,
+    )
+    fig.tight_layout()
     return fig
 
 # ------------------------------------------------------------------ sidebar
@@ -464,8 +571,11 @@ elif view == "ODF Sections":
     pname = st.sidebar.selectbox("Phase", names)
     n = st.sidebar.slider("Number of φ₂ sections", 2, 8, 4)
     fig = odf_sections(pname, n)
-    info = ("φ₂ sections through orientation space (Bunge, crystal symmetry applied). "
-            "Sharp spots/peaks = strong texture components; diffuse = weak texture.")
+    info = ("φ₂ sections through Bunge Euler space. Density is expressed in "
+            "multiples of a random distribution (MRD) after Haar-volume "
+            "normalisation (dV = sin Φ dφ₁ dΦ dφ₂ / 8π²). "
+            "MRD = 1 ⇒ random (untextured) distribution; peaks > 1 ⇒ texture components. "
+            "Full Euler space — no crystal-symmetry folding applied.")
 
 elif view == "KAM (strain proxy)":
     st.subheader("Kernel Average Misorientation")

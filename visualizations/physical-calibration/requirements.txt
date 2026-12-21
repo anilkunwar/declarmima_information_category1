@@ -1,5 +1,5 @@
 streamlit
-orix
+orix>=0.15.0,<0.16
 matplotlib
 numpy
 diffpy.structure

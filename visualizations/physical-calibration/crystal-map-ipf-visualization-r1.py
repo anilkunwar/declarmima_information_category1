@@ -47,26 +47,45 @@ def phase_submap(phase_name):
         return None
     return sub
 
-def ipf_map(direction, title):
-    """Full IPF colored map; per-phase color keys + stitched RGB array."""
+def ipf_map(direction, title,
+            spine_lw=2.0, fontsize=13,
+            key_left=0.76, key_bottom=0.80, key_w=0.20, key_h=0.17,
+            show_key_title=False):
+    """Full IPF coloured map with a separated, resizable colour key."""
     rgb_all = np.zeros((xmap.size, 3))
     pg_key = None
-    for pid, phase in xmap.phases_in_data:          # ids come from PhaseList iteration
+    for pid, phase in xmap.phases_in_data:
         mask = xmap.phase_id == pid
         if mask.sum() == 0:
             continue
         pg = phase.point_group
         pg_key = pg if pg_key is None else pg_key
-        sub = xmap[phase.name]                       # single-phase sub-map: safe
+        sub = xmap[phase.name]
         ckey = plot.IPFColorKeyTSL(pg, direction=direction)
         rgb_all[mask] = ckey.orientation2color(sub.orientations)
-    rgb_all[xmap.phase_id == -1] = 1.0               # unindexed -> white
+    rgb_all[xmap.phase_id == -1] = 1.0          # unindexed -> white
+
     fig = xmap.plot(rgb_all, return_figure=True)
+    ax = fig.axes[0]                            # the map axes
+
+    # 1) thicker outer rectangle (spines)
+    for s in ax.spines.values():
+        s.set_linewidth(spine_lw)
+    ax.tick_params(labelsize=fontsize)          # 3) font size
+    ax.set_title(title, fontsize=fontsize + 2, pad=8)   # label on the MAP, not the key
+
+    # 2) reserve top margin so the key never overlaps the map
+    fig.subplots_adjust(top=0.78)
     if pg_key is not None:
-        ax_key = fig.add_axes([0.72, 0.83, 0.24, 0.14],
+        ax_key = fig.add_axes([key_left, key_bottom, key_w, key_h],
                               projection="ipf", symmetry=pg_key)
         ax_key.plot_ipf_color_key()
-        ax_key.set_title(title, fontsize=10)
+        for s in ax_key.spines.values():        # match key box thickness
+            s.set_linewidth(spine_lw)
+        for t in ax_key.texts:                  # enlarge [001]/[101]/[111]
+            t.set_fontsize(fontsize)
+        if show_key_title:
+            ax_key.set_title("IPF key", fontsize=fontsize, y=1.10)
     return fig
 
 def euler_map(component):
@@ -262,10 +281,27 @@ elif view == "IPF Colored Map":
     axis = st.sidebar.selectbox("Sample direction", ["Z", "Y", "X"], index=0)
     d = {"X": Vector3d.xvector(), "Y": Vector3d.yvector(),
          "Z": Vector3d.zvector()}[axis]
-    fig = ipf_map(d, f"IPF-{axis}")
-    info = ("IPF coloring: RGB is mapped from the inverse pole figure (standard triangle "
-            "for cubic: [001] red → [101] green → [111] blue). Same color = same crystal "
-            "direction along the chosen sample axis.")
+
+    # ---- styling controls ----
+    st.sidebar.markdown("#### Figure styling")
+    spine_lw = st.sidebar.slider("Border thickness (outer rectangle)",
+                                 0.5, 6.0, 2.0, 0.5)
+    fontsize = st.sidebar.slider("Font size (ticks + labels)", 8, 24, 13, 1)
+    key_scale = st.sidebar.slider("Color-key size", 0.10, 0.30, 0.20, 0.01)
+    key_up = st.sidebar.slider("Color-key vertical position", 0.60, 0.92, 0.80, 0.01)
+    show_kt = st.sidebar.checkbox("Show color-key title", value=False)
+
+    fig = ipf_map(d, f"IPF-{axis}",
+                  spine_lw=spine_lw,
+                  fontsize=fontsize,
+                  key_left=0.76,
+                  key_bottom=key_up,
+                  key_w=key_scale,
+                  key_h=key_scale * 0.85,
+                  show_key_title=show_kt)
+    info = ("IPF coloring: RGB mapped from the inverse pole figure "
+            "(cubic triangle: [001] red → [101] green → [111] blue). "
+            "The key sits in reserved top margin, so it no longer overlaps the map.")
 
 elif view == "Euler Maps":
     st.subheader("Bunge Euler angle maps")

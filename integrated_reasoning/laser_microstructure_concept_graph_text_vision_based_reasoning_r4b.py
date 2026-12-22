@@ -11136,7 +11136,7 @@ def render_config_abstract_association(
 # ============================================================================
 def build_physics_csv_dataframe(all_physics: Dict[str, Dict[str, Any]]) -> pd.DataFrame:
     """Build a DataFrame from the physics dict suitable for physics.csv export.
-    Columns: Model, Beam Profile, Material System, State, Irradiance (kW/cm2),
+    Columns: Configuration, Beam Profile, Material System, State, Irradiance (kW/cm2),
     Scan Speed (nm/ms), Melt Pool Depth (nm), IMC Thickness (nm),
     Spatter Risk, Porosity Risk, Defect Risk Level.
     """
@@ -11583,17 +11583,25 @@ def render_pub_radar_chart(df_physics: pd.DataFrame,
     # Laser-AM metrics instead of battery metrics
     metrics = ["Irradiance (kW/cm2)", "Scan Speed (nm/ms)",
                "Melt Pool Depth (nm)", "IMC Thickness (nm)"]
+    # Tolerate both column conventions: physics_csv_df (built by
+    # build_physics_csv_dataframe) uses "Configuration", while the raw
+    # assoc/similarity frames use "Model".
+    name_col = ("Configuration" if "Configuration" in df_physics.columns
+                else "Model")
+
     df_norm = df_physics.copy()
     for m in metrics:
         vmin, vmax = float(df_physics[m].min()), float(df_physics[m].max())
-        df_norm[m] = (df_physics[m].astype(float) - vmin) / (vmax - vmin) if vmax > vmin else 0.0
+        df_norm[m] = ((df_physics[m].astype(float) - vmin) / (vmax - vmin)
+                      if vmax > vmin else 0.0)
 
     fig = go.Figure()
     for _, row in df_norm.iterrows():
         r_vals = [float(row[m]) for m in metrics] + [float(row[metrics[0]])]
         fig.add_trace(go.Scatterpolar(
             r=r_vals, theta=metrics + [metrics[0]], fill="toself",
-            name=get_config_display_name(str(row["Model"])), opacity=0.6, line=dict(width=cfg["line_width"]),
+            name=get_config_display_name(str(row[name_col])),
+            opacity=0.6, line=dict(width=cfg["line_width"]),
         ))
     fig.update_layout(
         polar=dict(radialaxis=dict(visible=True, range=[0, 1.1],

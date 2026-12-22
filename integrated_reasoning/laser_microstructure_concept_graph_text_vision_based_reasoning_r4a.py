@@ -33,6 +33,12 @@ v6.6 patch notes
   configuration such as "Model G" was loaded through the JSON uploader).
   Keys stay internal: the VLM JSON schema, manifest/caption parser examples
   ('Figure 1 = Model A', `Model_A.png`) and the overrides JSON format.
+* Second audit round — category names that reach the GUI through dictionaries
+  rather than string literals: the eight-pillar weight gauge, the QDWA
+  dominance highlight and detail table (`display_qdwa_category()`), the main
+  concept-graph node labels (`display_hierarchy_label()`, e.g.
+  "Configurations -> Config. A") and the concept-type legend.  The QDWA
+  caption and math text now list the eight pillars that are actually computed.
 
 v6.3 patch notes
 ----------------
@@ -1213,6 +1219,27 @@ def describe_categorical_blocks(categorical: pd.DataFrame) -> str:
         verb = "have" if len(singletons) > 1 else "has"
         text += f" {listing} {verb} no exact categorical partner."
     return text
+
+
+def display_hierarchy_label(concept_key: str, style: str = "arrow") -> str:
+    """Render-only form of get_hierarchy_label() for the concept-graph nodes.
+
+    Maps the configuration keys and the pillar label of the configurations
+    ("Computational Models -> Model A" becomes "Configurations -> Config. A").
+    The parent labels in _HIERARCHY_PARENTS themselves are unchanged.
+    """
+    label = display_config_text(get_hierarchy_label(concept_key, style))
+    return label.replace("Computational Models", "Configurations")
+
+
+def display_qdwa_category(category: str) -> str:
+    """Render-only long name of a QDWA category key, taken from
+    CATEGORY_DISPLAY (the eight-pillar gauge) so every part of the QDWA tab
+    spells the pillars the same way.  QDWA keys are Title_Case while
+    CATEGORY_DISPLAY is keyed in lower case, so the key is lower-cased for the
+    lookup only; unknown keys fall back to a title-cased key.  QDWA_CATEGORIES,
+    CATEGORY_COLORS and the weight DataFrame keep their internal keys."""
+    return CATEGORY_DISPLAY.get(str(category).lower(), str(category).replace("_", " ").title())
 
 
 # Geometry type → ontology concept key (v6.3.1 — updated to match manuscript
@@ -4940,7 +4967,7 @@ var options = {
         original_label = (
             custom_labels.get(node, node) if custom_labels else node
         )
-        label = get_hierarchy_label(node, style="arrow")
+        label = display_hierarchy_label(node, style="arrow")
 
         if (
             use_abbreviated_labels
@@ -6781,7 +6808,7 @@ def render_microtransformer_kg_rag_tab(analysis_data: Dict, ontology: DomainOnto
         ConceptType.PROPERTY: "📊 Properties",
         ConceptType.PROCESS: "🔥 Processes",
         ConceptType.METHOD: "🔬 Methods",
-        ConceptType.MODEL: "🧠 Models",
+        ConceptType.MODEL: "🧠 Configurations",
         ConceptType.MICROSTRUCTURE: "🏗️ Microstructure",
         ConceptType.GENERAL: "📋 General",
     }
@@ -7022,7 +7049,7 @@ def render_microtransformer_kg_rag_tab(analysis_data: Dict, ontology: DomainOnto
         path = run["path"]
         routing_np = run["routing"]
         avg_weights = run["avg"]
-        token_labels = [n.replace("_", " ").title() for n in path]
+        token_labels = [display_config_text(n.replace("_", " ").title()) for n in path]
         theme = THEME_PRESETS.get(st.session_state.get("theme", "Bright (Default)"), THEME_PRESETS["Bright (Default)"])
         scale = plotly_continuous_scale(post_params.get("cmap", "viridis"))
 
@@ -7216,8 +7243,8 @@ def render_microtransformer_kg_rag_tab(analysis_data: Dict, ontology: DomainOnto
 
         st.markdown("#### 🔗 Reasoning Chain Along Path")
         for i in range(len(path) - 1):
-            src_name = path[i].replace("_", " ").title()
-            tgt_name = path[i + 1].replace("_", " ").title()
+            src_name = display_config_text(path[i].replace("_", " ").title())
+            tgt_name = display_config_text(path[i + 1].replace("_", " ").title())
             rel_desc = "unknown"
             for r in ontology.relationships:
                 if r.source == path[i] and r.target == path[i + 1]:
@@ -8121,7 +8148,7 @@ CATEGORY_DISPLAY = {
     "phase_properties": "Thermophysical Properties",
     "melt_pool_dynamics": "Melt Pool Dynamics",
     "defect_formation": "Defect Formation",
-    "computational_models": "Computational Models",
+    "computational_models": "Configurations A–F",   # v6.6 display rename
     "materials_microstructure": "Microstructure",           # v6.4 NEW
     "multicomponent_alloy_systems": "Alloy Systems",        # v6.4 NEW
     "uncertainty_minimization": "Uncertainty",              # v6.4 NEW
@@ -13621,7 +13648,8 @@ QDWA_CATEGORIES = {
         "powder_bed", "powder_packing_density", "spatter_formation",
         "porosity_formation", "defect_suppression", "residual_stress",
     ],
-    # v6.3 — 5th pillar: the 6 numerical models themselves.
+    # v6.3 — 5th pillar: the 6 laser-processing configurations themselves
+    # (internal ontology keys model_a … model_f; shown as "Config. A–F" in the GUI).
     "Computational_Models": [
         "phase_field_method", "multiphysics_coupling", "finite_element_analysis",
         "physics_informed_digital_twins",
@@ -13882,6 +13910,7 @@ def run_qdwa_and_show_weights(qdwa: QDWAWeightAllocator, query: str):
 
     with st.expander("📊 Weight detail table", expanded=False):
         show_df = df.drop(columns=["Color"]).copy()
+        show_df["Category"] = show_df["Category"].map(display_qdwa_category)
         show_df["Weight"] = show_df["Weight"].map("{:.4f}".format)
         show_df["Raw Similarity"] = show_df["Raw Similarity"].map("{:.4f}".format)
         st.dataframe(show_df, width="stretch", hide_index=True)
@@ -13900,6 +13929,8 @@ def render_qdwa_tab(qdwa: QDWAWeightAllocator, query: str, metrics: RunMetricsLo
     metrics.start_step("QDWA weight computation")
     df, major_cat, major_w = run_qdwa_and_show_weights(qdwa, query)
     metrics.end_step(extra={"major": major_cat, "major_weight": major_w})
+    # v6.6: the highlight names the major category the way the cards do
+    major_disp = display_qdwa_category(major_cat)
 
     # --- Customization Panel ---
     post_params = render_qdwa_customization_panel()
@@ -13919,7 +13950,7 @@ def render_qdwa_tab(qdwa: QDWAWeightAllocator, query: str, metrics: RunMetricsLo
             <div style="padding: 15px; border-radius: 8px; background: rgba(16, 185, 129, 0.1); border-left: 5px solid #10B981;">
                 <h4 style="margin:0; color:#065F46;">🎯 Major Category Focus (Specialized)</h4>
                 <p style="margin:5px 0 0 0; color:#047857;">
-                    The query is heavily dominated by <b>{major_cat}</b> ({major_w:.1%}).
+                    The query is heavily dominated by <b>{major_disp}</b> ({major_w:.1%}).
                     The system will prioritize deep-dive experts and causal chains in this domain.
                 </p>
             </div>
@@ -13938,7 +13969,7 @@ def render_qdwa_tab(qdwa: QDWAWeightAllocator, query: str, metrics: RunMetricsLo
             <div style="padding: 15px; border-radius: 8px; background: rgba(245, 158, 11, 0.1); border-left: 5px solid #F59E0B;">
                 <h4 style="margin:0; color:#78350F;">⚖️ Balanced Distribution</h4>
                 <p style="margin:5px 0 0 0; color:#92400E;">
-                    The query has a primary focus on <b>{major_cat}</b> but maintains strong relevance to secondary categories.
+                    The query has a primary focus on <b>{major_disp}</b> but maintains strong relevance to secondary categories.
                 </p>
             </div>
             """, unsafe_allow_html=True)
@@ -13985,10 +14016,12 @@ def render_qdwa_tab(qdwa: QDWAWeightAllocator, query: str, metrics: RunMetricsLo
             render_qdwa_heatmap(df, scale, post_params)
     metrics.end_step()
 
+    # v6.6: name the categories the way the cards do (keys stay internal)
+    hits_disp = {display_qdwa_category(k): v for k, v in qdwa.keyword_hits.items()}
     with st.expander("🧮 QDWA Mathematical Framework (Robust Explanation)", expanded=False):
         st.markdown(r"""
         #### 🧮 QDWA Mathematical Framework
-        The Query Distillation & Weighted Allocation (QDWA) strategy maps a natural language query $\mathbf{q}$ to an $N$-dimensional weight vector $\mathbf{W} = [\alpha_1, \alpha_2, \ldots, \alpha_N]$ (currently $N=5$) representing relevance to Laser Beam Geometry, Thermophysical Properties, Melt Pool Dynamics, Defect Formation, and Computational Models domains.
+        The Query Distillation & Weighted Allocation (QDWA) strategy maps a natural language query $\mathbf{q}$ to an $N$-dimensional weight vector $\mathbf{W} = [\alpha_1, \alpha_2, \ldots, \alpha_N]$ (currently $N=8$) representing relevance to Laser Beam Geometry, Thermophysical Properties, Melt Pool Dynamics, Defect Formation, Configurations A–F, Microstructure, Alloy Systems, and Uncertainty domains.
 
         **Stage 1: Query Embedding**
         $$ \mathbf{e}_q = f_{\text{enc}}(\mathbf{q}) \in \mathbb{R}^d $$
@@ -14008,14 +14041,14 @@ def render_qdwa_tab(qdwa: QDWAWeightAllocator, query: str, metrics: RunMetricsLo
 
         **Stage 5: Concentration & Routing Depth**
         $$ H(\mathbf{W}) = -\sum_{i=1}^{N} \alpha_i^{\text{final}} \log(\alpha_i^{\text{final}}), \quad c = 1 - \frac{H(\mathbf{W})}{\log N} $$
-        *Intuition:* $c \in [0, 1]$ measures category dominance. $c \to 1$ implies a single major category (specialized routing, depth $K=4$). $c \to 0$ implies a plural query (broad routing, depth $K=2$). Here $N$ is the number of active QDWA pillars (currently 5).
+        *Intuition:* $c \in [0, 1]$ measures category dominance. $c \to 1$ implies a single major category (specialized routing, depth $K=4$). $c \to 0$ implies a plural query (broad routing, depth $K=2$). Here $N$ is the number of active QDWA pillars (currently 8).
         """)
         st.markdown(f"""
         | Parameter | Current Value | Meaning |
         |-----------|-------|---------|
         | τ (temperature) | {qdwa.temperature} | Low → sharper distribution |
         | β (boost) | {qdwa.keyword_boost} | Per-keyword-hit multiplier |
-        | $k_i$ (keyword hits) | {dict(qdwa.keyword_hits)} | Exact matches in category $i$ |
+        | $k_i$ (keyword hits) | {hits_disp} | Exact matches in category $i$ |
         | $c$ (concentration) | {c:.3f} | Dominance index |
         """)
 
@@ -14577,7 +14610,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
     if _model_desc_diag:
         st.sidebar.success(
             f"🖼️ VLM described {len(_model_desc_diag)} configuration(s): "
-            f"{[get_config_display_name(k) for k in _model_desc_diag.keys()]}"
+            f"{', '.join(get_config_display_name(k) for k in _model_desc_diag)}"
         )
         # Show a one-line preview of each model's description so the user
         # can verify the VLM's output is sensible before toggling the
@@ -15781,7 +15814,7 @@ def main() -> None:
         # TAB 0: QDWA WEIGHTS
         with tabs[0]:
             st.header("🎯 Query Distillation & Weighted Allocation")
-            st.caption("Enter a query about laser-microstructure interaction in multicomponent alloys to see how QDWA allocates relevance weight across the five domain pillars (Laser Beam Geometry, Thermophysical Properties, Melt Pool Dynamics, Defect Formation, and Computational Models).")
+            st.caption("Enter a query about laser-microstructure interaction in multicomponent alloys to see how QDWA allocates relevance weight across the eight domain pillars (Laser Beam Geometry, Thermophysical Properties, Melt Pool Dynamics, Defect Formation, Configurations A–F, Microstructure, Alloy Systems, and Uncertainty).")
             encoder = load_embedding_model()
             ontology = st.session_state.ontology
             if "qdwa_allocator" not in st.session_state:

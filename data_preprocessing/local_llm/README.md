@@ -1,1 +1,4 @@
 
+# Description
+
+v1: : the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length (status code: 400)

@@ -12659,7 +12659,7 @@ def compute_physics_based_model_association(
                 imc_i = float(models_data[model_i].get("imc_thickness_nm", 0))
                 imc_j = float(models_data[model_j].get("imc_thickness_nm", 0))
                 assoc_data.append({
-                    "Configuration": model_i,
+                    "Model": model_i,
                     "Similar To": model_j,
                     "Physics Similarity": round(float(Scomb[i, j]), 4),
                     "Numeric Similarity": round(float(Snum[i, j]), 4),

@@ -1120,12 +1120,7 @@ def get_config_display_name(internal_name: str) -> str:
 
 
 def display_config_dataframe(df: pd.DataFrame) -> pd.DataFrame:
-    """Values are already Config. X labels; headers are already
-    "Configuration"/"Similar Configuration" at the source (v6.8).
-
-    The rename dict is kept as a defensive no-op for any legacy DataFrame
-    that still carries the old "Model"/"Similar To" headers.
-    """
+    """Keep only the column-header rename; values are already Config. X labels."""
     rename = {"Model": "Configuration", "Similar To": "Similar Configuration"}
     return df.rename(columns={c: n for c, n in rename.items() if c in df.columns})
 
@@ -1232,8 +1227,8 @@ PHYSICS_FIELD_TO_CONCEPT: Dict[str, str] = {
 def get_dynamic_config_names() -> List[str]:
     """v6.5: Union of hardcoded baseline + user-uploaded overrides, sorted.
 
-    Returns configuration names in a stable order: baseline A–F first (by length
-    then name), then any user-defined names (Config. G, Config. H, …).
+    Returns model names in a stable order: baseline A–F first (by length then
+    name), then any user-defined names (Model G, Model H, Config. Custom-1, …).
     This is the single source of truth for "how many models exist" — every
     visualization loop, ontology builder, and similarity matrix should call
     this instead of reading `NUMERICAL_CONFIG_NAMES` directly.
@@ -10095,7 +10090,7 @@ def build_figure_manifest(
     figure_captions: List[str],
     model_physics: Dict[str, Dict[str, Any]],
 ) -> str:
-    """Deterministic figure↔configuration mapping.
+    """Deterministic figure↔model mapping.
 
     Prefers explicit model hints in the filename (`Config_A.png`,
     `config_a.png`, `A_panel.png`), then falls back to caption keywords, then
@@ -10209,7 +10204,7 @@ def extract_json_from_vlm(text: str) -> Optional[Dict[str, Any]]:
 
 
 def recover_config_descriptions_from_prose(text: str) -> Dict[str, str]:
-    """Fallback: scan prose for configuration/panel descriptions when JSON fails.
+    """Fallback: scan prose for model/panel descriptions when JSON fails.
 
     v6.3.13: Enhanced to catch BOTH "Config. A" headers AND panel-label
     headers ("Panel (i)", "Figure 1", "Fig 2") that the VLM commonly
@@ -10284,7 +10279,7 @@ def merge_vlm_with_defaults(
 
     The Configurations Physics tab always has *something* to show: starts
     from ``NUMERICAL_CONFIGS_PHYSICS`` (the certain ground-truth from the
-    manuscript), then for each configuration overlays any non-empty VLM fields the
+    manuscript), then for each model overlays any non-empty VLM fields the
     sidebar VLM produced, prefixing them with ``vlm_`` so they are
     unambiguously VLM-derived.
 
@@ -10429,15 +10424,12 @@ def extract_figure_captions_from_text(text: str) -> Dict[str, str]:
         r"(?:Figure|Fig\.?|Panel)\s*\(?"
         r"(\s*[1-6A-Fa-f]|\s*\([ivx]+\))"        # figure identifier
         r"\s*\)?\s*[:=\u2192\-]\s*"               # separator: : = → -
-        r"(Config\.?\s*[A-F])",                    # Config. A .. Config. F
+        r"(Model\s*[A-F])",                       # Config. A .. Config. F
         re.IGNORECASE,
     )
     for m in pattern.finditer(text):
         fig_id = m.group(1).strip().lower().lstrip("(").rstrip(")")
-        # Normalize "config a" / "config. a" → canonical "Config. A"
-        raw = m.group(2).strip()
-        letter = raw[-1].upper()
-        model_name = f"Config. {letter}"
+        model_name = m.group(2).strip().title()  # "model a" → "Config. A"
         if fig_id and model_name:
             mapping[fig_id] = model_name
     return mapping
@@ -10506,7 +10498,7 @@ def build_caption_manifest_block(
     lines: List[str] = [
         "=== FIGURE MANIFEST (Ground Truth from Manuscript LaTeX) ===",
         "The following captions belong to the uploaded images. "
-        "Use them to identify the configurations (Config. A-F).",
+        "Use them to identify the models.",
         "",
     ]
     for i, fp in enumerate(figure_file_paths, 1):
@@ -11014,21 +11006,21 @@ def associate_configs_with_abstracts(
     abstracts: List[str],
     _embed_model_state_key: str = "default",
 ) -> Tuple[List[str], np.ndarray, Dict[str, List[Dict]]]:
-    """For each of the 6 configurations, compute cosine similarity to every abstract.
+    """For each of the 6 models, compute cosine similarity to every abstract.
 
     Returns
     -------
-    config_names : List[str]
-        The 6 configuration names in row order.
+    model_names : List[str]
+        The 6 model names in row order.
     sim_matrix : np.ndarray, shape (6, N)
-        Cosine similarity matrix (rows = configurations, cols = abstracts).
-    top_per_config : Dict[str, List[Dict]]
-        Top-5 abstracts per configuration: ``{"abstract_idx": int, "score": float}``.
+        Cosine similarity matrix (rows = models, cols = abstracts).
+    top_per_model : Dict[str, List[Dict]]
+        Top-5 abstracts per model: ``{"abstract_idx": int, "score": float}``.
     """
     embed_model = load_embedding_model()
-    config_names = NUMERICAL_CONFIG_NAMES
-    # Encode each configuration's physics-flattened text
-    model_texts = [config_physics_to_text(name) for name in config_names]
+    model_names = NUMERICAL_CONFIG_NAMES
+    # Encode each model's physics-flattened text
+    model_texts = [config_physics_to_text(name) for name in model_names]
     model_embs = embed_model.encode(
         model_texts,
         normalize_embeddings=True,
@@ -11047,11 +11039,11 @@ def associate_configs_with_abstracts(
     )
     # Cosine similarity matrix: models × abstracts
     sim_matrix = model_embs @ abstract_embs.T  # shape (6, N)
-    top_per_config: Dict[str, List[Dict]] = {}
-    for i, name in enumerate(config_names):
+    top_per_model: Dict[str, List[Dict]] = {}
+    for i, name in enumerate(model_names):
         scores = sim_matrix[i]
         top_indices = np.argsort(scores)[::-1][:5]
-        top_per_config[name] = [
+        top_per_model[name] = [
             {"abstract_idx": int(idx), "score": float(scores[idx])}
             for idx in top_indices
         ]
@@ -11059,7 +11051,7 @@ def associate_configs_with_abstracts(
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    return config_names, sim_matrix, top_per_config
+    return model_names, sim_matrix, top_per_model
 
 
 def render_config_abstract_association(
@@ -11637,20 +11629,20 @@ def render_pub_grouped_bar(df_physics: pd.DataFrame,
 
 def render_pub_similarity_network(df_sim: pd.DataFrame,
                                  cfg: Dict[str, Any]) -> go.Figure:
-    """Relational network diagram showing each configuration's top similarity match.
+    """Relational network diagram showing each model's top similarity match.
 
     Uses a circular layout with networkx for proper 2D positioning. Edges are
     drawn between each model and its most similar counterpart, with edge width
     proportional to the similarity score.
     """
-    # Get top match per configuration
+    # Get top match per model
     top_sim = (
         df_sim.sort_values("Physics Similarity", ascending=False)
-        .groupby("Configuration")
+        .groupby("Model")
         .first()
         .reset_index()
     )
-    models = sorted(df_sim["Configuration"].unique().tolist())
+    models = sorted(df_sim["Model"].unique().tolist())
     n = len(models)
     # Circular layout
     angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
@@ -11658,7 +11650,7 @@ def render_pub_similarity_network(df_sim: pd.DataFrame,
     fig = go.Figure()
     # Draw edges
     for _, row in top_sim.iterrows():
-        src, tgt = row["Configuration"], row["Similar Configuration"]
+        src, tgt = row["Model"], row["Similar To"]
         sim = float(row["Physics Similarity"])
         x0, y0 = pos[src]
         x1, y1 = pos.get(tgt, (0, 0))
@@ -11741,7 +11733,7 @@ def render_pub_sankey(df_physics: pd.DataFrame,
 # v6.3 — NUMERICAL MODELS PHYSICS TAB RENDERER
 # ============================================================================
 def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) -> None:
-    """Render the 6 configurations' physics as an editable table + radar chart.
+    """Render the 6 models' physics as an editable table + radar chart.
 
     v6.3.7 (Laser-AM aligned):
       * Radar chart uses 4 laser-AM metrics (Irradiance, Scan Speed,
@@ -12630,7 +12622,7 @@ def compute_physics_based_model_association(
     models_data: Dict[str, Dict[str, Any]],
     categorical_weight: Optional[float] = None,
 ) -> pd.DataFrame:
-    """Compute pairwise hybrid physics similarity between configurations.
+    """Compute pairwise hybrid physics similarity between models.
 
     v6.3.5: Now uses block-wise hybrid similarity (numeric cosine ⊕
     categorical cosine) instead of numeric-only cosine. The returned
@@ -12650,7 +12642,7 @@ def compute_physics_based_model_association(
     n_models = len(model_names)
     if n_models < 2:
         return pd.DataFrame(
-            columns=["Configuration", "Similar Configuration", "Physics Similarity",
+            columns=["Model", "Similar To", "Physics Similarity",
                      "Numeric Similarity", "Categorical Similarity",
                      "Melt Pool Depth Diff (nm)", "IMC Thickness Diff (nm)"]
         )
@@ -12675,8 +12667,8 @@ def compute_physics_based_model_association(
                 imc_i = float(models_data[model_i].get("imc_thickness_nm", 0))
                 imc_j = float(models_data[model_j].get("imc_thickness_nm", 0))
                 assoc_data.append({
-                    "Configuration": model_i,
-                    "Similar Configuration": model_j,
+                    "Model": model_i,
+                    "Similar To": model_j,
                     "Physics Similarity": round(float(Scomb[i, j]), 4),
                     "Numeric Similarity": round(float(Snum[i, j]), 4),
                     "Categorical Similarity": round(float(Scat[i, j]), 4),
@@ -12769,14 +12761,13 @@ class NumericalModelMoEAnalyzer:
 
     def analyze_laser_process_effects(self, models_data: Dict) -> str:
         """Generate a physics-grounded answer about laser beam profile and material
-        system effects on melt pool depth, IMC thickness, and defect risk across
-        Configs. A-F."""
+        system effects on melt pool depth, IMC thickness, and defect risk."""
         if not self.is_available():
             return self._generate_fallback_answer(models_data)
 
         data_summary = self._format_models_data(models_data)
         prompt = f"""You are an expert in phase-field modeling of laser-microstructure interaction in multicomponent alloys.
-Given the numerical simulation data for 6 configurations (Config. A-F) with different beam profiles, material systems and states:
+Given the numerical simulation data for 6 models with different beam profiles, material systems and states:
 
 {data_summary}
 
@@ -12899,7 +12890,7 @@ Provide a structured answer with:
 def _build_physics_qa_prompt(data_summary: str, query: str) -> str:
     """Builds the system/user prompt for the Physics Q&A tab."""
     return f"""You are an expert in phase-field modeling of laser-microstructure interaction in multicomponent alloys.
-Given the numerical simulation data for 6 configurations (Config. A-F) with different laser beam profiles, material systems, and states:
+Given the numerical simulation data for 6 models with different laser beam profiles, material systems, and states:
 
 {data_summary}
 
@@ -15782,7 +15773,7 @@ def main() -> None:
             "🔬 Advanced Analytics",
             "🧬 Laser-Processing Configurations",   # v6.3 (v6.6 display rename)
             "🔗 Configuration-Abstract Association",   # v6.3 (v6.6 display rename)
-            "🧪 Numerical Config Physics Q&A (MoE)",  # v6.3.3 (v6.8 display rename)
+            "🧪 Numerical Model Physics Q&A (MoE)",  # v6.3.3
         ]
         if has_reasoning:
             tab_names.append("🧠 Reasoning Dashboard")

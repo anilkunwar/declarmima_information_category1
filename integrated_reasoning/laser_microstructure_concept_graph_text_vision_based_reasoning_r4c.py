@@ -2,11 +2,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Laser-Microstructure Interaction in Multicomponent Alloys Concept Graph v6.3 + QDWA + Computational Models
+Laser-Microstructure Interaction in Multicomponent Alloys Concept Graph v6.3 + QDWA + Configurations
 ================================================================================================
 Multi-level reasoning concept graph for laser-microstructure interaction in multicomponent alloys,
 with the Query Distillation & Weighted Allocation (QDWA) strategy fully integrated and the
-specific physics of the six numerical models (A-F) layered on top of the JSON ground-truth.
+specific physics of the six numerical configurations (A-F) layered on top of the JSON ground-truth.
 Focus: Laser beam geometry, thermophysical properties, melt pool dynamics, defect formation,
        and computational-model physics (Configs. A-F: Gaussian/Flat-Top/Ring beams on Al-Si-Mg/Sn-Ag-Cu/HEA, solid & powder states).
 
@@ -43,7 +43,7 @@ v6.6 patch notes
 v6.3 patch notes
 ----------------
 * NEW: `NUMERICAL_CONFIGS_PHYSICS` hardcoded dict encoding the canonical physics
-  of the 6 manuscript models (A-F) across all 5 categories:
+  of the 6 manuscript configurations (A-F) across all 5 categories:
   laser beam geometry, thermophysical, melt pool dynamics, defect formation, computational models.
 * NEW: Sidebar uploader for an additional `model_physics_overrides.json` that
   extends or overrides the hardcoded defaults at runtime (hybrid source).
@@ -59,8 +59,8 @@ v6.3 patch notes
   captions and 4000-char LaTeX context, replacing the single-image path.
 * NEW: `associate_configs_with_abstracts()` computes a 6×N model↔abstract
   similarity matrix using SentenceTransformer embeddings; a dedicated tab
-  renders the heatmap plus per-model top-abstract listings.
-* NEW: "Computational Models Physics" tab showing the 6 models' physics as an
+  renders the heatmap plus per-configuration top-abstract listings.
+* NEW: "Computational Models Physics" tab showing the 6 configurations' physics as an
   editable table and a normalized radar chart.
 
 v6.2 patch notes
@@ -546,7 +546,7 @@ def timed(func):
 # PAGE CONFIGURATION
 # ============================================================================
 st.set_page_config(
-    page_title="Laser-Microstructure Interaction in Multicomponent Alloys Concept Graph v6.3 + QDWA + Computational Models",
+    page_title="Laser-Microstructure Interaction in Multicomponent Alloys Concept Graph v6.3 + QDWA + Configurations",
     page_icon="🧪",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -967,13 +967,13 @@ LASER_EXPERT_LABELS = [
 # ============================================================================
 # v6.3 — HARDCODED NUMERICAL MODELS PHYSICS DATABASE (Configs. A–F)
 # ----------------------------------------------------------------------------
-# Canonical physics for the six numerical models from the manuscript, layered
+# Canonical physics for the six numerical configurations from the manuscript, layered
 # on top of the existing JSON ground-truth (abstracts, BibTeX, CSV) in
 # `json_metadatabase/`.  These values are the *certain* knowledge baked into
 # the app; the user can attach an additional `model_physics_overrides.json`
 # via the sidebar uploader to extend or override any of these at runtime.
 #
-# Layout: 3 geometries × 2 S/L ratios = 6 models.
+# Layout: 3 geometries × 2 S/L ratios = 6 configurations.
 #   * Horizontal layering  (Configs. A, D)
 #   * Vertical stripes     (Configs. B, E)
 #   * Random inclusions    (Configs. C, F)
@@ -996,7 +996,7 @@ NUMERICAL_CONFIG_NAMES: List[str] = BASE_CONFIG_NAMES
 # v6.3.1 — GLOBAL MATERIAL PROPERTIES & SIMULATION PARAMETERS
 # ----------------------------------------------------------------------------
 # Thermophysical properties for multicomponent laser-AM systems.  These values
-# are SHARED across all 6 baseline models; each model's per-model dict below
+# are SHARED across all 6 baseline models; each model's per-configuration dict below
 # references them for convenience, but the authoritative source is this dict.
 #
 # v6.5 CLEANUP: The previous comment block cited Li-ion battery references
@@ -1264,7 +1264,7 @@ def get_config_physics(model_name: str) -> Dict[str, Any]:
             "porosity_risk": "Unknown",
             "n_components": 2,
             "m_phases": 2,
-            "description": f"User-defined model: {model_name}",
+            "description": f"User-defined configuration: {model_name}",
         }
     overrides = (st.session_state.get("model_physics_overrides", {})
                  if hasattr(st, "session_state") else {})
@@ -8116,6 +8116,7 @@ CATEGORY_DISPLAY = {
     "multicomponent_alloy_systems": "Alloy Systems",        # v6.4 NEW
     "uncertainty_minimization": "Uncertainty",              # v6.4 NEW
 }
+CATEGORY_DISPLAY["configurations"] = "Configurations A–F"   # QDWA Title_Case key alias
 _LABEL2KEY = {
     "Laser Beam Geometry": "laser_beam_geometry",
     "Thermophysical Properties": "phase_properties",
@@ -8145,7 +8146,7 @@ PROBLEM_TO_CATEGORY = {
 # v6.3 NOTE: The 5th QDWA pillar `numerical_models` has no dedicated experts
 # in this list — it influences routing purely through the QDWA weight vector
 # `W[numerical_models]`, which boosts the priors of experts whose underlying
-# concepts appear in the 6 models' physics (e.g. S/L Ratio expert #17,
+# concepts appear in the 6 configurations' physics (e.g. S/L Ratio expert #17,
 # Horizontal Layering expert #18, Von Mises Stress expert #12, etc.).
 EXPERT_CATEGORY = [
     "laser_beam_geometry",      # 0  Laser Beam Profiles
@@ -9603,7 +9604,7 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
             "to a VERY BRIEF description (MAX 15 WORDS each, e.g. "
             "'Boundary layer, S/L=4:1, high stress, few branches'). "
             "Keep it short to save tokens for the ontology concepts. "
-            "Match each figure to the model named in the manifest above; if the "
+            "Match each figure to the configuration named in the manifest above; if the "
             "manifest says 'Figure 3 = Config. C', write your description under "
             "the 'Config. C' key.\n"
             '  2. "primary_problem": one of beam_profile_impact, thermophysical_properties, '
@@ -9702,7 +9703,7 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
                 output = self.model.generate(
                     **inputs,
                     # v6.3.9: bumped from 2048 → 4096 (matches Ollama VLM).
-                    # `config_descriptions` for 6 models × 7 fields each
+                    # `config_descriptions` for 6 configurations × 7 fields each
                     # alone can exceed 1500 tokens; 4096 leaves comfortable
                     # headroom for the other JSON blocks.
                     max_new_tokens=4096,
@@ -9841,7 +9842,7 @@ def _parse_vlm_config_descriptions(
 def get_vlm_enriched_physics() -> Dict[str, Dict[str, Any]]:
     """Merge hardcoded physics with VLM-extracted observations.
 
-    Returns a per-model physics dict where each model carries both:
+    Returns a per-configuration physics dict where each model carries both:
       * the hardcoded values from ``NUMERICAL_CONFIGS_PHYSICS`` (always
         present), and
       * any VLM-extracted fields (prefixed ``vlm_``) that the sidebar
@@ -9929,7 +9930,7 @@ CONFIG_DESCRIPTIONS_SCHEMA: Dict[str, Any] = {
                 }
                 for m in ["A", "B", "C", "D", "E", "F"]
             },
-            # All 6 models required → server rejects responses that drop any.
+            # All 6 configurations required → server rejects responses that drop any.
             "required": ["Config. A", "Config. B", "Config. C",
                          "Config. D", "Config. E", "Config. F"],
         },
@@ -10062,7 +10063,7 @@ CONCEPT_ONLY_SCHEMA: Dict[str, Any] = {
     "required": ["explicitly_mentioned", "inferred_concepts", "primary_problem"],
 }
 
-# Pass 2 schema: model descriptions only (reuses the nested per-model
+# Pass 2 schema: model descriptions only (reuses the nested per-configuration
 # structure from CONFIG_DESCRIPTIONS_SCHEMA, strips all concept keys).
 # All 6 model keys are REQUIRED → server rejects responses that drop any.
 MODEL_ONLY_SCHEMA: Dict[str, Any] = {
@@ -10103,12 +10104,16 @@ def build_figure_manifest(
 
     model_order = {name: i for i, name in enumerate(NUMERICAL_CONFIG_NAMES)}
 
+    def _config_aliases(m: str) -> Tuple[str, str, str]:
+        """Config. name -> (config_key, legacy_model_key, bare_letter)."""
+        letter = m.rsplit(" ", 1)[-1].lower()
+        return f"config_{letter}", f"model_{letter}", letter
+
     def _rank(fp: str) -> int:
         stem = Path(fp).stem.lower()
         for m in NUMERICAL_CONFIG_NAMES:
-            key = m.lower().replace(" ", "_")            # "config_a"
-            alt = m.lower().replace("model ", "")       # "a"
-            if key in stem or stem == alt or stem.startswith(alt + "_"):
+            key, legacy, alt = _config_aliases(m)
+            if key in stem or legacy in stem or stem == alt or stem.startswith(alt + "_"):
                 return model_order[m]
         return 999
 
@@ -10121,16 +10126,16 @@ def build_figure_manifest(
         stem = Path(fp).stem.lower() if fp else (cap or "").lower()
         matched: Optional[str] = None
         for m in NUMERICAL_CONFIG_NAMES:
-            key = m.lower().replace(" ", "_")
-            alt = m.lower().replace("model ", "")
-            if key in stem or stem == alt or stem.startswith(alt + "_"):
+            key, legacy, alt = _config_aliases(m)
+            if key in stem or legacy in stem or stem == alt or stem.startswith(alt + "_"):
                 matched = m
                 break
         if matched is None:
-            # Caption-keyword fallback: look for "Config. A", "model b", etc.
+            # Caption-keyword fallback: "Config. A", "model b", etc.
             cap_lower = (cap or "").lower()
             for m in NUMERICAL_CONFIG_NAMES:
-                if m.lower() in cap_lower:
+                letter = m.rsplit(" ", 1)[-1].lower()
+                if m.lower() in cap_lower or f"model {letter}" in cap_lower:
                     matched = m
                     break
         if matched is None:
@@ -10291,6 +10296,7 @@ def merge_vlm_with_defaults(
     import copy as _copy
     merged: Dict[str, Dict[str, Any]] = _copy.deepcopy(NUMERICAL_CONFIGS_PHYSICS)
     for name in get_dynamic_config_names():
+        merged.setdefault(name, dict(get_config_physics(name)))
         v = vlm_descs.get(name) or {}
         if not v:
             merged[name]["_vlm_source"] = "hardcoded (VLM omitted)"
@@ -10429,7 +10435,8 @@ def extract_figure_captions_from_text(text: str) -> Dict[str, str]:
     )
     for m in pattern.finditer(text):
         fig_id = m.group(1).strip().lower().lstrip("(").rstrip(")")
-        model_name = m.group(2).strip().title()  # "model a" → "Config. A"
+        letter = m.group(2).strip()[-1].upper()
+        model_name = f"Config. {letter}"
         if fig_id and model_name:
             mapping[fig_id] = model_name
     return mapping
@@ -10782,8 +10789,8 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
             '- The FIRST and ONLY key MUST be "config_descriptions".\n'
             '- EVERY key MUST be "Config. A", "Config. B", … "Config. F". '
             "Do NOT use panel labels like \"Panel (i)\" or \"Figure 1\" as "
-            "keys — ALWAYS use the model names from the manifest.\n"
-            "- If a model is not clearly visible in a separate panel, "
+            "keys — ALWAYS use the configuration names from the manifest.\n"
+            "- If a configuration is not clearly visible in a separate panel, "
             "describe the panel indicated by the manifest mapping for that "
             "model.  The manifest tells you which visual region corresponds "
             "to which model.\n"
@@ -10998,7 +11005,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
 # ----------------------------------------------------------------------------
 # Computes a 6×N similarity matrix between the 6 configurations (A-F) and
 # the N abstracts/records in the loaded JSON ground-truth using
-# SentenceTransformer embeddings.  Renders as a Plotly heatmap plus per-model
+# SentenceTransformer embeddings.  Renders as a Plotly heatmap plus per-configuration
 # top-abstract listings.
 # ============================================================================
 @st.cache_data(show_spinner=False, ttl=3600)
@@ -11006,7 +11013,7 @@ def associate_configs_with_abstracts(
     abstracts: List[str],
     _embed_model_state_key: str = "default",
 ) -> Tuple[List[str], np.ndarray, Dict[str, List[Dict]]]:
-    """For each of the 6 models, compute cosine similarity to every abstract.
+    """For each of the 6 configurations, compute cosine similarity to every abstract.
 
     Returns
     -------
@@ -11061,7 +11068,7 @@ def render_config_abstract_association(
     abstracts: List[str],
     theme: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Render the 6×N model↔abstract similarity heatmap + per-model details."""
+    """Render the 6×N model↔abstract similarity heatmap + per-configuration details."""
     if theme is None:
         theme = THEME_PRESETS["Bright (Default)"]
     st.subheader("Configuration ↔ Abstract Association")
@@ -11733,7 +11740,7 @@ def render_pub_sankey(df_physics: pd.DataFrame,
 # v6.3 — NUMERICAL MODELS PHYSICS TAB RENDERER
 # ============================================================================
 def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) -> None:
-    """Render the 6 models' physics as an editable table + radar chart.
+    """Render the 6 configurations' physics as an editable table + radar chart.
 
     v6.3.7 (Laser-AM aligned):
       * Radar chart uses 4 laser-AM metrics (Irradiance, Scan Speed,
@@ -11795,7 +11802,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     # ---------------------------------------------------------------------
     # If the user has run the FFT solver (sidebar toggle + "Run FFT Inference"
     # button), display the elastic energy, stress, eigenstrain, and stiffness
-    # heatmaps here, above the per-model instance table.
+    # heatmaps here, above the per-configuration instance table.
     # =====================================================================
     fft_results = st.session_state.get("fft_results")
     fft_params = st.session_state.get("fft_params")
@@ -11991,7 +11998,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     st.dataframe(display_config_dataframe(table_df),
                  width="stretch", hide_index=True)
 
-    # --- Full physics as expandable per-model cards ---
+    # --- Full physics as expandable per-configuration cards ---
     st.markdown("### Detailed Physics per Configuration")
     for name in get_dynamic_config_names():
         p = all_physics[name]
@@ -12009,7 +12016,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
     # --- v6.3.6: shared customization panel for the radar + heatmap below ---
     rh_cfg = render_radar_heatmap_style_panel(list(NUMERICAL_CONFIG_NAMES))
 
-    # --- Radar chart comparing the 6 models on normalized key metrics ---
+    # --- Radar chart comparing the 6 configurations on normalized key metrics ---
     st.markdown("### Normalized Configuration Comparison (Radar)")
     # Laser-AM metrics: Irradiance, Scan Speed, Melt Pool Depth, IMC Thickness
     radar_metrics = [
@@ -12018,7 +12025,7 @@ def render_numerical_models_physics_tab(theme: Optional[Dict[str, Any]] = None) 
         ("melt_pool_depth_nm", "Melt Pool Depth"),
         ("imc_thickness_nm", "IMC Thickness"),
     ]
-    # Normalize each metric to [0, 1] across the 6 models
+    # Normalize each metric to [0, 1] across the 6 configurations
     raw_values = {label: [] for _, label in radar_metrics}
     for name in get_dynamic_config_names():
         p = all_physics[name]
@@ -12767,12 +12774,12 @@ class NumericalModelMoEAnalyzer:
 
         data_summary = self._format_models_data(models_data)
         prompt = f"""You are an expert in phase-field modeling of laser-microstructure interaction in multicomponent alloys.
-Given the numerical simulation data for 6 models with different beam profiles, material systems and states:
+Given the numerical simulation data for 6 configurations (Config. A–F) with different beam profiles, material systems and states:
 
 {data_summary}
 
 Answer this query with physics-grounded reasoning:
-"How do the beam profile and material system in models A, B, C, D, E and F affect melt pool depth, IMC thickness and defect risk?"
+"How do the beam profile and material system in Config. A–F affect melt pool depth, IMC thickness and defect risk?"
 
 Requirements:
 1. Quantify how beam profile (Gaussian vs Flat-Top vs Ring) affects melt pool depth and spatter/porosity risk
@@ -12890,7 +12897,7 @@ Provide a structured answer with:
 def _build_physics_qa_prompt(data_summary: str, query: str) -> str:
     """Builds the system/user prompt for the Physics Q&A tab."""
     return f"""You are an expert in phase-field modeling of laser-microstructure interaction in multicomponent alloys.
-Given the numerical simulation data for 6 models with different laser beam profiles, material systems, and states:
+Given the numerical simulation data for 6 configurations (Config. A–F) with different laser beam profiles, material systems, and states:
 
 {data_summary}
 
@@ -12960,7 +12967,7 @@ def render_numerical_model_physics_qa(theme: Optional[Dict[str, Any]] = None) ->
         return
 
     selected_display = st.selectbox(
-        "Select Model for Physics Q&A:",
+        "Select LLM for Physics Q&A:",
         options=list(model_options.keys()),
         index=0,
     )
@@ -13471,7 +13478,7 @@ class GraphRAGAnswerGenerator:
             # can reference symbols, equations, or definitions the user attached.
             prompt += "User-Provided LaTeX/Text Context:" + nl + latex_context[:1500] + nl
 
-        # --- v6.3.7: Inject the VLM's per-model figure observations so the
+        # --- v6.3.7: Inject the VLM's per-configuration figure observations so the
         # text-only Tab-11 LLM can ground its answer in what the VLM saw.
         # This is the bridge that closes the "VLM output is a dead-end" gap:
         # the sidebar VLM extracts config_descriptions; we now feed them
@@ -13543,7 +13550,7 @@ class GraphRAGAnswerGenerator:
             fallback_text += nl + "**Retrieved Evidence Context:**" + nl + nl.join(snippets[:3]) + nl
         else:
             fallback_text += nl + "*Note: No direct text snippets were linked to these concepts in the current dataset.*" + nl
-        # v6.3.7: surface the VLM's per-model figure observations in the
+        # v6.3.7: surface the VLM's per-configuration figure observations in the
         # fallback so they're visible even when no LLM backend is available.
         if config_descriptions:
             fallback_text += nl + "**VLM Figure Analysis (Configurations A–F):**" + nl
@@ -13682,11 +13689,15 @@ class QDWAWeightAllocator:
     Query Distillation & Weighted Allocation engine.
 
     Given a user query and a pre-built DomainOntology with embeddings,
-    computes a 5-category weight vector (α₁…α₅) that sums to 1.
+    computes an 8-pillar weight vector (α₁…α₈) that sums to 1.
 
-    v6.3: The 5th category `Numerical_Models` is seeded by the 6 manuscript
-    config concepts (config_a … config_f); queries mentioning "Config. A",
-    "horizontal layering 4:1", etc. will route weight to this pillar.
+    v6.6: The 8 pillars are laser_beam_geometry, phase_properties,
+    melt_pool_dynamics, defect_formation, computational_models
+    (displayed as "Configurations A–F"), materials_microstructure,
+    multicomponent_alloy_systems, and uncertainty_minimization.  The
+    `computational_models` pillar is seeded by the 6 manuscript
+    configuration concepts (config_a … config_f); queries mentioning
+    "Config. A", "Gaussian beam", etc. route weight to this pillar.
     """
 
     def __init__(
@@ -14311,7 +14322,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
     # `config_descriptions` is to give it explicit figure→model grounding
     # via the filename.  Generic names like "fig1.png" leave the VLM
     # guessing which panel is which, which is the #1 cause of the
-    # "VLM returned NO per-model descriptions" warning.
+    # "VLM returned NO per-configuration descriptions" warning.
     st.sidebar.caption(
         "💡 **Tip:** rename uploads to `Config_A.png`, `Model_B.png`, … "
         "`Model_F.png` so the VLM can deterministically map each panel to "
@@ -14524,7 +14535,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
     # === v6.3.7: Bridge VLM config_descriptions → Configurations Physics tab
     # ----------------------------------------------------------------------------
     # The sidebar VLM (MultiImageVLMQueryAnalyzer / OllamaVLMQueryAnalyzer)
-    # extracts per-model figure observations and stores them on the analysis
+    # extracts per-configuration figure observations and stores them on the analysis
     # object's `config_descriptions` attribute.  We now mirror them into
     # `st.session_state["model_physics_overrides"]` under a `vlm_description`
     # key, so the Computational Models Physics tab (which reads overrides via
@@ -14547,7 +14558,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
             current_overrides[model_name]["vlm_description"] = desc
         st.session_state["model_physics_overrides"] = current_overrides
         st.sidebar.success(
-            f"✅ VLM model descriptions for {len(model_desc)} configuration(s) applied "
+            f"✅ VLM configuration descriptions for {len(model_desc)} configuration(s) applied "
             "to Physics tab overrides!"
         )
 
@@ -14565,7 +14576,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
         for b in mutations["bridges_created"]:
             st.sidebar.markdown(f"  - `{b['bridge']}` ← `{b['for']}`")
 
-    # === v6.3.8 DIAGNOSTIC: VLM per-model description audit ==============
+    # === v6.3.8 DIAGNOSTIC: VLM per-configuration description audit ==============
     # Tells the user *why* the Computational Models Physics tab still shows
     # "no VLM observations were found" even after a successful sidebar
     # analysis.  Two possible causes:
@@ -14762,7 +14773,7 @@ def render_llm_qa_tab(analysis_data: Dict, ontology: Any):
             subgraph = extractor.extract(analysis, query_embedding)
 
         with st.spinner("📚 Retrieving evidence and generating answer..."):
-            # v6.3.7: Pass the VLM's per-model figure observations into the
+            # v6.3.7: Pass the VLM's per-configuration figure observations into the
             # ground-response prompt so the text-only Tab-11 LLM can cite
             # specific stress / S/L / geometry values the sidebar VLM saw.
             answer = generator.generate_ground_response(
@@ -15773,7 +15784,7 @@ def main() -> None:
             "🔬 Advanced Analytics",
             "🧬 Laser-Processing Configurations",   # v6.3 (v6.6 display rename)
             "🔗 Configuration-Abstract Association",   # v6.3 (v6.6 display rename)
-            "🧪 Numerical Model Physics Q&A (MoE)",  # v6.3.3
+            "🧪 Configuration Physics Q&A (MoE)",  # v6.3.3
         ]
         if has_reasoning:
             tab_names.append("🧠 Reasoning Dashboard")

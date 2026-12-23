@@ -1,0 +1,7 @@
+﻿Configuration,Beam Profile,Material System,State,Irradiance (kW/cm2),Scan Speed (nm/ms),Melt Pool Depth (nm),IMC Thickness (nm),Spatter Risk,Porosity Risk,Defect Risk Level
+Config. A,Gaussian,Al-Si-Mg,Solid,150.0,4.0,180.0,0.0,Low,Low,Low
+Config. B,Flat-Top,Al-Si-Mg,Solid,134.6,4.0,158.0,0.0,Low,Low,Low
+Config. C,Gaussian,Sn-Ag-Cu,Solid,150.0,4.0,180.0,364.0,Medium,Low,Low
+Config. D,Ring,Sn-Ag-Cu,Solid,134.6,4.0,158.0,290.0,Medium,Low,Low
+Config. E,Gaussian,High Entropy Alloy,Powder,150.0,4.0,200.0,0.0,High,Medium,High
+Config. F,Flat-Top,High Entropy Alloy,Powder,134.6,4.0,180.0,0.0,Medium,Low,Low

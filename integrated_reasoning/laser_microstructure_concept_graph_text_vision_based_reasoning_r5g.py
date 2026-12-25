@@ -10,6 +10,19 @@ specific physics of the six numerical configurations (A-F) layered on top of the
 Focus: Laser beam geometry, thermophysical properties, melt pool dynamics, defect formation,
        and computational-model physics (Configs. A-F: Gaussian/Flat-Top/Ring beams on Al-Si-Mg/Sn-Ag-Cu/HEA, solid & powder states).
 
+v7.7 composite image-reading upgrade
+------------------------------------
+* NEW: Stitch & Label Pass 0 combines 2–4 uploaded scientific figures into one
+  labeled composite canvas and sends that canvas in a single VLM inference call.
+* NEW: Figure attribution is requested and validated per entity, panel, stage
+  and relationship; records are split back into independent figure readings
+  before ontology/QDWA integration.
+* NEW: The stitched composite is retained in Streamlit session state and shown
+  in the MED image customization panel for visual inspection.
+* SAFETY: More than four images retain the original sequential reader. If a
+  composite response cannot be attributed reliably, the reader automatically
+  falls back to independent per-image inference instead of guessing provenance.
+
 v6.6 patch notes
 ----------------
 * NEW: `CONFIG_DISPLAY_NAMES` / `get_config_display_name()` /
@@ -545,7 +558,7 @@ def timed(func):
 # PAGE CONFIGURATION
 # ============================================================================
 st.set_page_config(
-    page_title="Laser-Microstructure Interaction Concept Graph v7.6 + MED Customization",
+    page_title="Laser-Microstructure Interaction Concept Graph v7.7 + Composite Pass 0",
     page_icon="🧪",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -9538,7 +9551,128 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
         super().__init__(model_name=model_name)
         self.max_images = max_images
 
+    def _run_schematic_pass0_hf_composite(
+        self, image_inputs: List["Image.Image"], image_captions: List[str]
+    ) -> List[Dict[str, Any]]:
+        """Hugging Face equivalent of the unified 2–4-image composite pass."""
+        labels = [
+            (re.sub(r"^(?:figure|fig\.?)[\s._-]*\d+[a-z]?\s*[:._-]?\s*", "",
+                    str(image_captions[i] if i < len(image_captions) else f"Image {i+1}").strip(), flags=re.I)
+             or f"Image {i+1}")
+            for i in range(len(image_inputs))
+        ]
+        figure_labels = [f"FIG {i+1}: {label}" for i, label in enumerate(labels)]
+        min_confidence = float(np.clip(float(st.session_state.get("vlm_pass0_min_confidence", 0.35)), 0.0, 1.0))
+        max_side = max(2048, int(st.session_state.get("vlm_pass0_max_side", 2048)))
+        try:
+            composite = stitch_images_for_pass0(image_inputs, labels)
+            if composite is None:
+                raise ValueError("No valid images were available to stitch.")
+            st.session_state["last_pass0_composite"] = composite
+            st.session_state["last_pass0_composite_labels"] = figure_labels
+            st.session_state["last_pass0_composite_mode"] = True
+            st.caption(f"🧩 Hugging Face unified Pass 0: {len(image_inputs)} figures in one labeled composite.")
+            composite = _resize_pil_for_vlm(composite, max_side=max_side)
+            prompt = (
+                "Read this SINGLE composite image containing multiple independent scientific figures. "
+                "The red headers label the regions: " + "; ".join(figure_labels) + ". "
+                "Analyze every region independently. Every stage, panel, entity and relationship MUST "
+                "include its exact full region label in the figure field. Never mix evidence across figures. "
+                "Use figure='UNASSIGNED' if attribution is uncertain. Red headers are provenance metadata, "
+                "not scientific evidence. Read visible scientific pixels only; transcribe labels, axes, "
+                "symbols, units and numbers exactly. Return schema JSON only."
+            )
+            content = [{"type": "text", "text": prompt}, {"type": "image", "image": composite}]
+            messages = [
+                {"role": "system", "content": SCHEMATIC_READER_SYSTEM},
+                {"role": "user", "content": content},
+            ]
+            formatted = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = self.processor(text=[formatted], images=[composite], padding=True, return_tensors="pt").to(self.model.device)
+            with torch.no_grad():
+                output = self.model.generate(**inputs, max_new_tokens=4096, do_sample=False)
+            raw_text = self.processor.decode(output[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
+            del inputs, output
+            parsed = extract_json_from_vlm(raw_text) or {}
+            if not isinstance(parsed, dict):
+                parsed = {}
+
+            def region_index(value: Any) -> Optional[int]:
+                txt = str(value or "").strip()
+                if not txt or txt.upper() == "UNASSIGNED":
+                    return None
+                m = re.search(r"\b(?:FIG(?:URE)?)[ ._-]*(\d+)\b", txt, re.I)
+                if m:
+                    j = int(m.group(1)) - 1
+                    return j if 0 <= j < len(figure_labels) else None
+                low = txt.casefold()
+                for j, full in enumerate(figure_labels):
+                    if low == full.casefold() or full.casefold() in low or labels[j].casefold() == low:
+                        return j
+                return None
+
+            keys = ("stages", "panels", "entities", "relationships")
+            grouped = {i: {k: [] for k in keys} for i in range(len(image_inputs))}
+            unassigned = 0
+            for key in keys:
+                for item in parsed.get(key, []) or []:
+                    if not isinstance(item, dict):
+                        continue
+                    j = region_index(item.get("figure", ""))
+                    if j is None:
+                        unassigned += 1
+                    else:
+                        grouped[j][key].append(item)
+            readings = []
+            for i, label in enumerate(figure_labels):
+                raw_for_figure = {
+                    "figure_type": parsed.get("figure_type", "multi-figure composite"),
+                    "image_summary": parsed.get("image_summary", ""),
+                    "image_quality": parsed.get("image_quality", {}),
+                    **grouped[i],
+                }
+                validated = validate_schematic_reading(raw_for_figure, label, min_confidence)
+                validated.update({"figure_label": label, "image_index": i,
+                                  "image_id": f"Uploaded image {i+1}", "reader_model": self.model_name,
+                                  "image_hash": _image_fingerprint(image_inputs[i]), "composite_pass": True})
+                readings.append(validated)
+            assigned = sum(len(x["entities"]) + len(x["panels"]) for x in readings)
+            if assigned == 0 and unassigned:
+                st.warning("HF composite attribution was not reliable; using independent image reading.")
+                st.session_state["last_pass0_composite_fallback"] = True
+                return self._run_schematic_pass0_hf_sequential(image_inputs, image_captions)
+            st.session_state["last_vlm_pass0_debug"] = [{
+                "figure_label": "COMPOSITE — " + ", ".join(figure_labels),
+                "reader_model": self.model_name, "composite": True,
+                "panels": [x for r in readings for x in r.get("panels", [])],
+                "entities": [x for r in readings for x in r.get("entities", [])],
+                "relationships": [x for r in readings for x in r.get("relationships", [])],
+                "unassigned_count": unassigned, "raw_response": str(raw_text)[:80000], "error": "",
+            }]
+            st.session_state["last_pass0_composite_fallback"] = False
+            return readings
+        except Exception as exc:
+            st.warning(f"HF composite Pass 0 failed: {exc}; falling back to independent image reading.")
+            st.session_state["last_pass0_composite_fallback"] = True
+            return self._run_schematic_pass0_hf_sequential(image_inputs, image_captions)
+        finally:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    def _run_schematic_pass0_hf_sequential(self, image_inputs: List["Image.Image"], image_captions: List[str]) -> List[Dict[str, Any]]:
+        """Original HF sequential reader retained as provenance-safe fallback."""
+        return self._run_schematic_pass0_hf_original(image_inputs, image_captions)
+
     def _run_schematic_pass0_hf(self, image_inputs: List["Image.Image"], image_captions: List[str]) -> List[Dict[str, Any]]:
+        st.session_state["last_pass0_composite"] = None
+        st.session_state["last_pass0_composite_labels"] = []
+        st.session_state["last_pass0_composite_mode"] = False
+        if 2 <= len(image_inputs) <= 4:
+            return self._run_schematic_pass0_hf_composite(image_inputs, image_captions)
+        return self._run_schematic_pass0_hf_original(image_inputs, image_captions)
+
+    def _run_schematic_pass0_hf_original(self, image_inputs: List["Image.Image"], image_captions: List[str]) -> List[Dict[str, Any]]:
         readings: List[Dict[str, Any]] = []
         max_side = int(st.session_state.get("vlm_pass0_max_side", 2048))
         min_confidence = float(st.session_state.get("vlm_pass0_min_confidence", 0.35))
@@ -11123,7 +11257,15 @@ def build_caption_manifest_block(
 # QDWA inputs. It does NOT turn model confidence into a calibrated probability.
 # ============================================================================
 
-SCHEMATIC_READER_SYSTEM = r"""You are a careful scientific-image reader for materials science,
+SCHEMATIC_READER_SYSTEM = r"""COMPOSITE IMAGE PROTOCOL — CRITICAL WHEN LABELS ARE PRESENT:
+- The input may be one composite canvas containing multiple distinct scientific figures arranged in a grid.
+- Each source figure is marked with a red burned-in label such as "FIG 1: ..." at its upper-left corner.
+- Treat every labeled region as an independent source figure. Never merge evidence across regions.
+- For EVERY stage, panel, entity and relationship, populate its "figure" field with the exact complete burned-in label for the region containing that evidence.
+- If a region cannot be attributed confidently, use the literal "UNASSIGNED"; do not guess a figure number.
+- Do not treat the red label itself as scientific evidence; it is provenance metadata added by the application.
+
+You are a careful scientific-image reader for materials science,
 engineering and physical-science figures. The uploaded images may be schematic
 diagrams, process maps, uncertainty loops, micrographs, plots, charts, tables,
 photographs, screenshots or multi-panel scientific figures. They are NOT
@@ -11216,6 +11358,7 @@ SCHEMATIC_READER_SCHEMA: Dict[str, Any] = {
             "items": {"type": "object", "properties": {
                 "stage_id": {"type": "string"},
                 "title": {"type": "string"},
+                "figure": {"type": "string", "description": "Exact burned-in FIG label for this region."},
             }},
         },
         "panels": {
@@ -11227,7 +11370,8 @@ SCHEMATIC_READER_SCHEMA: Dict[str, Any] = {
                 "category": {"type": "string"},
                 "value_kind": {"type": "string", "enum": ["printed", "schematic", "measured"]},
                 "confidence": {"type": "number"},
-            }, "required": ["panel_id", "verbatim_text", "confidence"]},
+                "figure": {"type": "string", "description": "Exact burned-in FIG label for this region."},
+            }, "required": ["panel_id", "verbatim_text", "confidence", "figure"]},
         },
         "entities": {
             "type": "array",
@@ -11242,7 +11386,8 @@ SCHEMATIC_READER_SCHEMA: Dict[str, Any] = {
                 "value_kind": {"type": "string", "enum": ["printed", "schematic", "measured"]},
                 "confidence": {"type": "number"},
                 "synonyms": {"type": "array", "items": {"type": "string"}},
-            }, "required": ["category", "name", "panel_id", "verbatim_text", "visible_cue", "value_kind", "confidence"]},
+                "figure": {"type": "string", "description": "Exact burned-in FIG label for this entity; never leave blank."},
+            }, "required": ["category", "name", "panel_id", "verbatim_text", "visible_cue", "value_kind", "confidence", "figure"]},
         },
         "relationships": {
             "type": "array",
@@ -11253,7 +11398,8 @@ SCHEMATIC_READER_SCHEMA: Dict[str, Any] = {
                 "panel_id": {"type": "string"},
                 "visible_cue": {"type": "string"},
                 "confidence": {"type": "number"},
-            }, "required": ["source", "target", "relation", "panel_id", "visible_cue", "confidence"]},
+                "figure": {"type": "string", "description": "Exact burned-in FIG label for this relationship."},
+            }, "required": ["source", "target", "relation", "panel_id", "visible_cue", "confidence", "figure"]},
         },
     },
     "required": ["figure_type", "image_summary", "panels", "entities", "relationships"],
@@ -11280,6 +11426,82 @@ def _model_has_vision(tag: str) -> bool:
 def _figure_label_from_caption(caption: str, index: int) -> str:
     m = re.search(r"\b(?:figure|fig\.?)[\s._-]*(\d+[a-z]?)\b", str(caption or ""), re.I)
     return f"Figure {m.group(1)}" if m else (str(caption).strip() or f"Figure {index + 1}")
+
+
+def stitch_images_for_pass0(
+    images: List["Image.Image"], labels: List[str], target_height: int = 900,
+    padding: int = 34, label_font_size: int = 34,
+) -> Optional["Image.Image"]:
+    """Build a labeled grid composite for unified Pass-0 reading (2–4 images).
+
+    Source images are never mutated. Aspect ratios are preserved, each image is
+    fitted to a common height, and explicit figure labels are rendered into a
+    dedicated header strip above each source image so labels do not cover data.
+    """
+    valid = [im for im in (images or []) if im is not None and hasattr(im, "size")]
+    if not valid:
+        return None
+    if len(valid) > 4:
+        raise ValueError("Composite Pass 0 supports at most four source images.")
+
+    try:
+        from PIL import ImageDraw, ImageFont
+    except Exception as exc:
+        raise RuntimeError(f"Pillow drawing support is unavailable: {exc}")
+
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    resized = []
+    for im in valid:
+        rgb = im.convert("RGB")
+        w, h = rgb.size
+        if w <= 0 or h <= 0:
+            continue
+        new_w = max(1, int(round(w * (target_height / float(h)))))
+        resized.append(rgb.resize((new_w, target_height), resampling))
+    if not resized:
+        return None
+
+    n = len(resized)
+    cols = 1 if n == 1 else 2
+    rows = int(math.ceil(n / float(cols)))
+    cell_w = max(im.width for im in resized)
+    header_h = max(66, int(label_font_size * 1.8))
+    cell_h = header_h + target_height
+    canvas_w = cols * cell_w + (cols + 1) * padding
+    canvas_h = rows * cell_h + (rows + 1) * padding
+    canvas = Image.new("RGB", (canvas_w, canvas_h), (245, 247, 250))
+    draw = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", label_font_size)
+    except Exception:
+        try:
+            font = ImageFont.truetype("arial.ttf", label_font_size)
+        except Exception:
+            font = ImageFont.load_default()
+
+    for i, im in enumerate(resized):
+        r, c = divmod(i, cols)
+        x = padding + c * (cell_w + padding)
+        y = padding + r * (cell_h + padding)
+        raw_label = labels[i] if i < len(labels) and str(labels[i]).strip() else f"Image {i + 1}"
+        label = f"FIG {i + 1}: {str(raw_label).strip()}"
+        label_font = font
+        try:
+            font_size = label_font_size
+            while font_size > 14 and draw.textbbox((0, 0), label, font=label_font)[2] > cell_w - 30:
+                font_size -= 2
+                try:
+                    label_font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
+                except Exception:
+                    label_font = ImageFont.truetype("arial.ttf", font_size)
+        except Exception:
+            pass
+        draw.rounded_rectangle((x, y, x + cell_w, y + header_h - 6), radius=8,
+                               fill=(255, 255, 255), outline=(220, 38, 38), width=3)
+        draw.text((x + 14, y + 10), label, fill=(190, 25, 25), font=label_font)
+        # Align images to the left edge of their cell; unused width remains blank.
+        canvas.paste(im, (x, y + header_h))
+    return canvas
 
 
 def _make_overlapping_tiles(img: "Image.Image", grid: int = 2, overlap: float = 0.12) -> List["Image.Image"]:
@@ -11336,7 +11558,8 @@ def validate_schematic_reading(raw: Dict[str, Any], figure_label: str,
     }
     for stage in raw.get("stages", []) or []:
         if isinstance(stage, dict) and (stage.get("stage_id") or stage.get("title")):
-            out["stages"].append({"stage_id": str(stage.get("stage_id", "")), "title": str(stage.get("title", ""))})
+            out["stages"].append({"stage_id": str(stage.get("stage_id", "")), "title": str(stage.get("title", "")),
+                                 "figure": str(stage.get("figure", figure_label)).strip() or figure_label})
     for panel in raw.get("panels", []) or []:
         if not isinstance(panel, dict):
             continue
@@ -11354,6 +11577,7 @@ def validate_schematic_reading(raw: Dict[str, Any], figure_label: str,
             "category": str(panel.get("category", "")),
             "value_kind": str(panel.get("value_kind", "printed")),
             "confidence": conf,
+            "figure": str(panel.get("figure", figure_label)).strip() or figure_label,
         })
     for entity in raw.get("entities", []) or []:
         if not isinstance(entity, dict):
@@ -11383,7 +11607,7 @@ def validate_schematic_reading(raw: Dict[str, Any], figure_label: str,
             "value_kind": value_kind,
             "confidence": conf,
             "synonyms": [str(x).strip() for x in (entity.get("synonyms", []) or []) if str(x).strip()],
-            "figure": figure_label,
+            "figure": str(entity.get("figure", figure_label)).strip() or figure_label,
         })
     allowed_relations = {"causes", "feeds_back_to", "calibrates", "constrains", "measures", "selects", "drives"}
     for rel in raw.get("relationships", []) or []:
@@ -11400,7 +11624,8 @@ def validate_schematic_reading(raw: Dict[str, Any], figure_label: str,
             out["relationships"].append({
                 "source": source, "target": target, "relation": relation,
                 "panel_id": str(rel.get("panel_id", "not_found")),
-                "visible_cue": cue, "confidence": conf, "figure": figure_label,
+                "visible_cue": cue, "confidence": conf,
+                "figure": str(rel.get("figure", figure_label)).strip() or figure_label,
             })
     return out
 
@@ -11742,10 +11967,167 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                 return original
         return None
 
+    def _run_schematic_pass0_composite(
+        self, client: Any, image_inputs: List["Image.Image"],
+        image_captions: List[str], vision_tag: str,
+    ) -> List[Dict[str, Any]]:
+        """Read 2–4 figures in one labeled composite pass and split evidence by label.
+
+        If the model fails to return usable per-region attribution, transparently
+        fall back to the existing per-image reader rather than misassign evidence.
+        """
+        min_confidence = float(np.clip(float(st.session_state.get("vlm_pass0_min_confidence", 0.35)), 0.0, 1.0))
+        max_side = max(2048, int(st.session_state.get("vlm_pass0_max_side", 2048)))
+        labels = []
+        figure_labels = []
+        for i in range(len(image_inputs)):
+            caption = str(image_captions[i] if i < len(image_captions) else "").strip()
+            caption = re.sub(r"^(?:figure|fig\.?)[\s._-]*\d+[a-z]?\s*[:._-]?\s*", "", caption, flags=re.I)
+            caption = caption or f"Image {i + 1}"
+            labels.append(caption)
+            figure_labels.append(f"FIG {i + 1}: {caption}")
+
+        try:
+            composite = stitch_images_for_pass0(image_inputs, labels)
+            if composite is None:
+                raise ValueError("No valid images were available to stitch.")
+            st.session_state["last_pass0_composite"] = composite
+            st.session_state["last_pass0_composite_labels"] = figure_labels
+            st.session_state["last_pass0_composite_mode"] = True
+            st.caption(
+                f"🧩 Unified Pass 0: {len(image_inputs)} source figures stitched into one labeled canvas. "
+                "The VLM receives one composite image and returns figure-attributed JSON."
+            )
+            # Keep the composite sufficiently large for small scientific labels.
+            composite_b64 = _pil_to_b64(composite, max_side=max_side)
+            user_text = (
+                "The supplied pixels are ONE composite canvas containing "
+                f"{len(image_inputs)} separate scientific figures. The exact region labels are: "
+                + "; ".join(figure_labels) + ".\n"
+                "Analyze every labeled region independently in this single pass. "
+                "For every stage, panel, entity and relationship, set its figure field "
+                "to the exact corresponding full label shown in the red header. "
+                "Do not combine evidence across figures. If attribution is uncertain, "
+                "use figure='UNASSIGNED'. The red header is bookkeeping only, not scientific evidence. "
+                "Read the actual scientific pixels: transcribe small labels, symbols, axes, "
+                "units and numerical values exactly; distinguish schematic from measured values; "
+                "report only visibly supported arrows and relationships. Return the complete "
+                "schema JSON in one response."
+            )
+            raw_response = self._call_vlm_pass(
+                client, SCHEMATIC_READER_SYSTEM, user_text, [composite_b64],
+                SCHEMATIC_READER_SCHEMA, model_tag=vision_tag,
+            )
+            parsed = extract_json_from_vlm(raw_response) or {}
+            if not isinstance(parsed, dict):
+                parsed = {}
+
+            def _region_index(value: Any) -> Optional[int]:
+                txt = str(value or "").strip()
+                if not txt or txt.upper() == "UNASSIGNED":
+                    return None
+                # Prefer explicit FIG/Figure number in the model's attribution.
+                match = re.search(r"\b(?:FIG(?:URE)?)[ ._-]*(\d+)\b", txt, re.I)
+                if match:
+                    idx = int(match.group(1)) - 1
+                    return idx if 0 <= idx < len(figure_labels) else None
+                # Exact/contained label matching is a safe secondary route.
+                low = txt.casefold()
+                for j, full in enumerate(figure_labels):
+                    if low == full.casefold() or full.casefold() in low or labels[j].casefold() == low:
+                        return j
+                return None
+
+            collection_keys = ("stages", "panels", "entities", "relationships")
+            grouped = {i: {k: [] for k in collection_keys} for i in range(len(image_inputs))}
+            unassigned = {k: [] for k in collection_keys}
+            for key in collection_keys:
+                for item in parsed.get(key, []) or []:
+                    if not isinstance(item, dict):
+                        continue
+                    idx = _region_index(item.get("figure", ""))
+                    (grouped[idx][key] if idx is not None else unassigned[key]).append(item)
+
+            # Validate each figure independently so the downstream merge keeps
+            # source figure identity and image_index even though inference was joint.
+            readings = []
+            for idx, figure_label in enumerate(figure_labels):
+                raw_for_figure = {
+                    "figure_type": parsed.get("figure_type", "multi-figure composite"),
+                    "image_summary": parsed.get("image_summary", ""),
+                    "image_quality": parsed.get("image_quality", {}),
+                    **grouped[idx],
+                }
+                validated = validate_schematic_reading(raw_for_figure, figure_label, min_confidence)
+                validated.update({
+                    "figure_label": figure_label, "image_index": idx,
+                    "image_id": f"Uploaded image {idx + 1}",
+                    "reader_model": vision_tag,
+                    "image_hash": _image_fingerprint(image_inputs[idx]),
+                    "composite_pass": True,
+                })
+                readings.append(validated)
+
+            assigned_count = sum(len(r.get("entities", [])) + len(r.get("panels", [])) for r in readings)
+            unassigned_count = sum(len(v) for v in unassigned.values())
+            if assigned_count == 0 and unassigned_count > 0:
+                st.warning(
+                    "The composite response did not reliably attribute extracted records to figure labels. "
+                    "Falling back to independent per-image reading to protect provenance."
+                )
+                st.session_state["last_pass0_composite_fallback"] = True
+                return self._run_schematic_pass0_sequential(image_inputs, image_captions, vision_tag, client)
+
+            debug_record = {
+                "figure_label": "COMPOSITE — " + ", ".join(figure_labels),
+                "image_id": "Composite image",
+                "reader_model": vision_tag,
+                "cached": False,
+                "composite": True,
+                "source_figure_count": len(image_inputs),
+                "image_summary": str(parsed.get("image_summary", "")),
+                "figure_type": str(parsed.get("figure_type", "multi-figure composite")),
+                "panels": [x for r in readings for x in r.get("panels", [])],
+                "entities": [x for r in readings for x in r.get("entities", [])],
+                "relationships": [x for r in readings for x in r.get("relationships", [])],
+                "unassigned_records": unassigned,
+                "raw_response": str(raw_response)[:80000],
+                "error": "",
+            }
+            st.session_state["last_vlm_pass0_debug"] = [debug_record]
+            st.session_state["last_vlm_pass0_reader_model"] = vision_tag
+            st.session_state["last_vlm_pass0_confidence_floor"] = min_confidence
+            st.session_state["last_pass0_composite_fallback"] = False
+            return readings
+        except Exception as exc:
+            st.session_state["last_pass0_composite_error"] = f"{type(exc).__name__}: {exc}"
+            st.warning(f"Composite Pass 0 failed ({type(exc).__name__}: {exc}); falling back to per-image reading.")
+            st.session_state["last_pass0_composite_fallback"] = True
+            return self._run_schematic_pass0_sequential(image_inputs, image_captions, vision_tag, client)
+
+    def _run_schematic_pass0_sequential(
+        self, image_inputs: List["Image.Image"], image_captions: List[str],
+        vision_tag: str, client: Any,
+    ) -> List[Dict[str, Any]]:
+        """Compatibility fallback using the original independent-image reader."""
+        # Re-enter the original implementation through its internal loop path.
+        return self._run_schematic_pass0_original(client, image_inputs, image_captions, vision_tag)
+
     def _run_schematic_pass0(
         self, client: Any, image_inputs: List["Image.Image"], image_captions: List[str], vision_tag: str
     ) -> List[Dict[str, Any]]:
-        """Read arbitrary uploaded images with a pixel-only generic prompt.
+        """Use one stitched attention pass for 2–4 figures; sequential above four."""
+        st.session_state["last_pass0_composite"] = None
+        st.session_state["last_pass0_composite_labels"] = []
+        st.session_state["last_pass0_composite_mode"] = False
+        if 2 <= len(image_inputs) <= 4:
+            return self._run_schematic_pass0_composite(client, image_inputs, image_captions, vision_tag)
+        return self._run_schematic_pass0_original(client, image_inputs, image_captions, vision_tag)
+
+    def _run_schematic_pass0_original(
+        self, client: Any, image_inputs: List["Image.Image"], image_captions: List[str], vision_tag: str
+    ) -> List[Dict[str, Any]]:
+        """Original sequential per-image reader retained as a fallback.
 
         Raw model responses are kept separately in session state for optional
         debugging. Validated readings remain clean and provenance-tagged for
@@ -17404,6 +17786,17 @@ def render_med_image_customization_panel() -> None:
     """Show uploaded figures with independent, display-only appearance controls."""
     previews = st.session_state.get("last_query_image_previews", []) or []
     st.markdown("#### 🖼️ Uploaded-image appearance and layout")
+    composite = st.session_state.get("last_pass0_composite")
+    if composite is not None:
+        with st.expander("🧩 Pass 0 stitched composite canvas", expanded=True):
+            st.caption(
+                "This is the single labeled canvas supplied to the VLM for unified Pass 0 reading. "
+                "Each red FIG label identifies a separate source image; scientific evidence remains attributed per figure."
+            )
+            st.image(composite, use_container_width=True)
+            labels = st.session_state.get("last_pass0_composite_labels", []) or []
+            if labels:
+                st.caption("Source regions: " + " · ".join(labels))
     if not previews:
         st.info("No stored image previews are available. Upload figures and run image analysis to populate this panel.")
         return
@@ -18893,47 +19286,4 @@ def main() -> None:
         # TAB 10 (v6.3.3): Numerical Model Physics Q&A (MoE-powered)
         with tabs[10]:
             theme = THEME_PRESETS.get(st.session_state.get('theme', 'Bright (Default)'), THEME_PRESETS["Bright (Default)"])
-            render_numerical_model_physics_qa(theme=theme)
-
-        # TAB 11: Reasoning Dashboard (if available)
-        idx = 11
-        if has_reasoning:
-            with tabs[idx]:
-                render_reasoning_dashboard(nx_graph, valid_concepts, data.get("ontology"), data.get("extractor"))
-            idx += 1
-
-        # TAB: Microtransformer #2
-        with tabs[idx]:
-            render_microtransformer_kg_rag_tab(st.session_state.analysis_data, st.session_state.ontology)
-        idx += 1
-
-        # TAB: LLM-Guided Q&A
-        with tabs[idx]:
-            if "ontology" in st.session_state.analysis_data:
-                render_llm_qa_tab(st.session_state.analysis_data, st.session_state.analysis_data["ontology"])
-            else:
-                st.info("Please build the concept graph with ontology enabled first.")
-        idx += 1
-
-        # TAB: Computational Metrics
-        with tabs[idx]:
-            render_metrics_dashboard(get_metrics_logger())
-        idx += 1
-
-        # TAB: Multimodal Enrichment Delta (v7.6)
-        with tabs[idx]:
-            encoder_for_delta = None
-            try:
-                encoder_for_delta = load_embedding_model()
-                if "qdwa_delta_allocator" not in st.session_state or st.session_state.get("qdwa_delta_encoder_id") != id(encoder_for_delta):
-                    st.session_state.qdwa_delta_allocator = init_qdwa_allocator(ontology, encoder_for_delta)
-                    st.session_state.qdwa_delta_encoder_id = id(encoder_for_delta)
-                delta_allocator = st.session_state.qdwa_delta_allocator
-            except Exception as exc:
-                st.warning(f"Could not initialise QDWA encoder for delta comparison: {exc}")
-                delta_allocator = None
-            render_multimodal_enrichment_delta(df_filtered, selected_text_cols, nx_graph, delta_allocator)
-
-
-if __name__ == "__main__":
-    main()
+            render_numerical_model_p

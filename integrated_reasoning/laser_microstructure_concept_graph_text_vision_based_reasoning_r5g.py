@@ -18594,4 +18594,346 @@ def main() -> None:
 
                 metrics.start_step("GNN training")
                 gnn_model, final_emb, adj_indices, adj_values = train_gnn(
-                    node_features, nx_graph, concept_to_
+                    node_features, nx_graph, concept_to_id, pos_pairs, neg_pairs, training_progress
+                )
+                metrics.end_step({"embedding_dim": final_emb.shape[1] if hasattr(final_emb, 'shape') else 0})
+                render_live_metrics_panel(metrics, live_panel)
+                progress_bar.progress(0.80)
+
+                concept_properties = {}
+                for concept in valid_concepts:
+                    doc_indices = concept_abstract_map.get(concept, [])
+                    values = []
+                    for idx in doc_indices:
+                        if idx < len(all_metrics):
+                            metric_dict = all_metrics[idx]
+                            if metric_dict:
+                                for metric_values in metric_dict.values(): values.extend(metric_values)
+                    concept_properties[concept] = float(np.median(values)) if values else 0.0
+
+                X_feat, y_target = [], []
+                for u, v in nx_graph.edges():
+                    pu, pv = concept_properties.get(u, 0), concept_properties.get(v, 0)
+                    w = nx_graph[u][v].get('weight', 1)
+                    X_feat.append([pu, pv, w])
+                    y_target.append(max(pu, pv) * 1.08 if max(pu, pv) > 0 else 0)
+                ridge = Ridge(alpha=1.0).fit(np.array(X_feat), np.array(y_target)) if len(X_feat) > 5 else None
+
+                top_scores = compute_research_direction_scores(
+                    gnn_model, node_features, final_emb, nx_graph, valid_concepts, concept_properties, ridge, embed_model
+                )
+                distill_df = compute_concept_distillation(valid_concepts, concept_abstract_map, all_texts)
+
+                burst_df = detect_keyword_bursts(df_filtered, valid_concepts, concept_abstract_map, selected_text_cols)
+                drift_df = detect_semantic_drift(df_filtered, valid_concepts, concept_abstract_map, selected_text_cols)
+                genealogy_df = build_concept_genealogy(nx_graph, valid_concepts, concept_abstract_map)
+                bridge_df = detect_cross_domain_bridges(nx_graph, valid_concepts, concept_abstract_map)
+                motifs = analyze_network_motifs(nx_graph)
+
+                st.session_state.burst_df = burst_df
+                st.session_state.drift_df = drift_df
+                st.session_state.genealogy_df = genealogy_df
+                st.session_state.bridge_df = bridge_df
+                st.session_state.motifs = motifs
+
+                total_time = time.perf_counter() - overall_start
+                metrics.set("total_runtime_s", total_time)
+                status.update(label=f"Analysis complete! ({total_time:.1f}s)", state="complete", expanded=False)
+                log_path = metrics.save_log()
+                st.caption(f"📊 Metrics log saved: `{log_path}`")
+
+                analysis_data = {
+                    "valid_concepts": valid_concepts, "concept_to_id": concept_to_id,
+                    "id_to_concept": id_to_concept, "concept_abstract_map": concept_abstract_map,
+                    "nx_graph": nx_graph, "concept_properties": concept_properties,
+                    "ridge": ridge, "top_scores": top_scores, "distill_df": distill_df,
+                    "gnn_model": gnn_model, "final_emb": final_emb, "embed_model": embed_model,
+                    "all_metrics": all_metrics, "all_texts": all_texts, "config": config,
+                    "df_filtered": df_filtered, "selected_text_cols": selected_text_cols,
+                }
+                if use_ontology:
+                    analysis_data.update({
+                        "ontology": ontology, "resolver": resolver, "extractor": extractor,
+                        "graph_builder": graph_builder if use_inference else None,
+                        "reasoning_paths": graph_builder.reasoning_paths if use_inference else [],
+                    })
+                st.session_state.analysis_data = analysis_data
+                st.session_state.edit_history = GraphEditHistory()
+                st.session_state.edit_history.save_snapshot(nx_graph, valid_concepts, concept_to_id, id_to_concept, concept_abstract_map)
+
+        except Exception as e:
+            st.error(f"Pipeline Error: {e}")
+            with st.expander("Traceback"): st.code(traceback.format_exc())
+            return
+        finally:
+            gc.collect()
+            if torch.cuda.is_available(): torch.cuda.empty_cache()
+
+    # --- APPLY GRAPH EDITS ---
+    if st.session_state.get('apply_edits') and st.session_state.analysis_data is not None:
+        data = st.session_state.analysis_data
+        st.session_state.edit_history.save_snapshot(
+            data["nx_graph"], data["valid_concepts"], data["concept_to_id"], data["id_to_concept"], data["concept_abstract_map"]
+        )
+        nx_graph, valid_concepts, concept_to_id, id_to_concept, concept_abstract_map, edited = apply_graph_edits(
+            data["nx_graph"], data["valid_concepts"], data["concept_to_id"], data["id_to_concept"], data["concept_abstract_map"],
+            nodes_to_remove=st.session_state.get('nodes_to_remove', []),
+            nodes_to_merge=st.session_state.get('nodes_to_merge', []),
+            merge_name=st.session_state.get('merge_name', None),
+            new_edge=st.session_state.get('new_edge', None),
+            new_edge_weight=st.session_state.get('new_edge_weight', 1.0),
+            min_degree=st.session_state.get('filter_min_degree', 0),
+            min_freq=st.session_state.get('filter_min_freq', 0),
+        )
+        if edited:
+            st.session_state.analysis_data["nx_graph"] = nx_graph
+            st.session_state.analysis_data["valid_concepts"] = valid_concepts
+            st.session_state.analysis_data["concept_to_id"] = concept_to_id
+            st.session_state.analysis_data["id_to_concept"] = id_to_concept
+            st.session_state.analysis_data["concept_abstract_map"] = concept_abstract_map
+            st.session_state['apply_edits'] = False
+            st.rerun()
+
+    # --- DISPLAY RESULTS ---
+    if st.session_state.analysis_data is not None:
+        data = st.session_state.analysis_data
+        valid_concepts = data["valid_concepts"]
+        concept_abstract_map = data["concept_abstract_map"]
+        nx_graph = data["nx_graph"]
+        top_scores = data["top_scores"]
+        distill_df = data["distill_df"]
+        df_filtered = data.get("df_filtered", pd.DataFrame())
+        selected_text_cols = data.get("selected_text_cols", [])
+        cmap = st.session_state.get('cmap_name', 'viridis')
+        has_reasoning = "ontology" in data
+
+        tab_names = [
+            "🎯 QDWA Weights",
+            "📊 Visualization",
+            "🧪 Distillation",
+            "🎯 Research Directions",
+            "✅ Validation",
+            "📥 Export",
+            "📈 Extra Viz",
+            "🔬 Advanced Analytics",
+            "🧬 Laser-Processing Configurations",   # v6.3 (v6.6 display rename)
+            "🔗 Configuration-Abstract Association",   # v6.3 (v6.6 display rename)
+            "🧪 Configuration Physics Q&A (MoE)",  # v6.3.3
+        ]
+        if has_reasoning:
+            tab_names.append("🧠 Reasoning Dashboard")
+        tab_names.append("🧠 Microtransformer #2")
+        tab_names.append("🤖 LLM-Guided Q&A")
+        tab_names.append("📊 Computational Metrics")
+        tab_names.append("🧩 Multimodal Enrichment Delta")
+        tabs = st.tabs(tab_names)
+
+        # TAB 0: QDWA WEIGHTS
+        with tabs[0]:
+            st.header("🎯 Query Distillation & Weighted Allocation")
+            st.caption("Enter a query about laser-microstructure interaction in multicomponent alloys to see how QDWA allocates relevance weight across the eight domain pillars (Laser Beam Geometry, Thermophysical Properties, Melt Pool Dynamics, Defect Formation, Configurations A–F, Microstructure, Alloy Systems, and Uncertainty).")
+            encoder = load_embedding_model()
+            ontology = st.session_state.ontology
+            if "qdwa_allocator" not in st.session_state:
+                st.session_state.qdwa_allocator = init_qdwa_allocator(ontology, encoder)
+            qdwa = st.session_state.qdwa_allocator
+
+            qdwa_query = st.text_input(
+                "QDWA Query",
+                value=st.session_state.get('synced_query', "How does a Gaussian beam profile affect melt pool depth compared to a Flat-Top beam?"),
+                key="qdwa_query_input",
+            )
+
+            if not qdwa_query.strip():
+                st.info("Type a query above to compute QDWA weights.")
+            else:
+                render_qdwa_tab(qdwa, qdwa_query.strip(), get_metrics_logger())
+
+        # TAB 1: VISUALIZATION
+        with tabs[1]:
+            st.subheader("Interactive Concept Graph")
+            if nx_graph.number_of_nodes() == 0:
+                st.warning("No nodes to display.")
+            viz_choice = st.session_state.get('viz_backend', 'PyVis (Interactive)')
+            theme = THEME_PRESETS.get(st.session_state.get('theme', 'Bright (Default)'), THEME_PRESETS["Bright (Default)"])
+
+            if viz_choice == "PyVis (Interactive)":
+                render_graph_pyvis(
+                    nx_graph, concept_abstract_map,
+                    physics_enabled=st.session_state.get('physics_enabled', True),
+                    cmap_name=cmap, top_n_nodes=st.session_state.get('top_n_graph', 0),
+                    theme=theme, physics_preset=st.session_state.get('effective_physics', PHYSICS_PRESETS["Stable (Default)"]),
+                    show_edge_weights=st.session_state.get('show_edge_weights', False),
+                    edge_label_mode=st.session_state.get('edge_label_mode', 'hover'),
+                    node_label_size=st.session_state.get('node_label_size') or 12,
+                    node_label_position=st.session_state.get('node_label_position') or 'center',
+                    node_font_face=st.session_state.get('node_font_face') or 'Inter, Segoe UI, Roboto, sans-serif',
+                    edge_label_size=st.session_state.get('edge_label_size') or 10,
+                    edge_label_color=st.session_state.get('edge_label_color') or None,
+                    edge_label_position=st.session_state.get('edge_label_position') or 'middle',
+                    use_abbreviated_labels=st.session_state.get('use_abbreviated_labels', False),
+                    max_label_length=st.session_state.get('max_label_length', 15),
+                    enable_node_highlight=st.session_state.get('enable_node_highlight', False),
+                    show_definitions=st.session_state.get('show_definitions', True),
+                    edge_lightness=st.session_state.get('edge_lightness', 0.6),
+                    edge_color_mode=st.session_state.get('edge_color_mode', 'theme'),
+                    custom_edge_color=st.session_state.get('custom_edge_color', '#AAAAAA'),
+                    tooltip_font_size=st.session_state.get('tooltip_font_size', 13),
+                    node_legend_font_size=st.session_state.get('node_legend_font_size', 13),
+                )
+            elif viz_choice == "Plotly 2D":
+                render_graph_plotly_2d(nx_graph, concept_abstract_map, cmap_name=cmap, top_n_nodes=st.session_state.get('top_n_graph', 0), theme=theme)
+            elif viz_choice == "Plotly 3D":
+                render_graph_plotly_3d(nx_graph, concept_abstract_map, cmap_name=cmap, top_n_nodes=st.session_state.get('top_n_graph', 0), theme=theme)
+            else:
+                render_graph_fallback(nx_graph, concept_abstract_map, theme=theme)
+
+            with st.expander("Graph Metrics"):
+                display_metric_dashboard(compute_graph_metrics(nx_graph), theme=theme)
+            with st.expander("Domain Hierarchy (Sunburst)"):
+                labels, parents, values = build_category_hierarchy(valid_concepts, concept_abstract_map, top_n_per_category=st.session_state.get('top_n_sunburst', 0))
+                render_sunburst_chart(labels, parents, values, cmap_name=st.session_state.get('sunburst_cmap', cmap), theme=theme, branchvalues=st.session_state.get('sunburst_branchvalues', 'total'), label_size=st.session_state.get('sunburst_label_size') or 20, width=st.session_state.get('sunburst_width') or 900, height=st.session_state.get('sunburst_height') or 700, show_labels=st.session_state.get('sunburst_show_labels', True), show_values=st.session_state.get('sunburst_show_values', False), hover_info=st.session_state.get('sunburst_hover_info', 'all'), font_family=st.session_state.get('sunburst_font_family', 'Inter, Segoe UI, Roboto, sans-serif'), legend_font_size=st.session_state.get('sunburst_legend_font_size', 12))
+            with st.expander("Concept Radar"):
+                c_r1, c_r2 = st.columns(2)
+                with c_r1:
+                    radar_label = st.slider("Label size", 8, 24, 12, key="radar_label_slider")
+                with c_r2:
+                    radar_font = st.slider("Tick/Legend size", 8, 20, 11, key="radar_font_slider")
+                radar_k = st.session_state.get('top_n_radar', 15)
+                render_radar_chart(
+                    distill_df,
+                    top_k=radar_k if radar_k > 0 else 15,
+                    cmap_name=st.session_state.get('cmap_name', 'viridis'),
+                    theme=theme,
+                    label_size=radar_label,
+                    font_size=radar_font
+                )
+
+        # TAB 2: Distillation
+        with tabs[2]:
+            st.subheader("Concept Distillation Efficiency")
+            display_df = distill_df.head(st.slider("Show Top N", 10, min(200, len(distill_df)), 50, key="distill_top_n"))
+            st.dataframe(display_df, width="stretch")
+            st.bar_chart(display_df.set_index('concept')[['distillation_efficiency']])
+
+        # TAB 3: Research Directions
+        with tabs[3]:
+            st.subheader("Top Research Direction Recommendations")
+            if not top_scores.empty:
+                st.dataframe(top_scores[['concept_u', 'concept_v', 'composite_score', 'gnn_affinity', 'semantic_novelty', 'expected_property_gain', 'feasibility_score']].head(20), width="stretch")
+
+        # TAB 4: Validation
+        with tabs[4]:
+            st.subheader("Mathematical Validation")
+            val_metrics = validate_graph_metrics(nx_graph, valid_concepts)
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("Modularity", f"{val_metrics.get('modularity', 0):.3f}")
+            col2.metric("Silhouette", f"{val_metrics.get('silhouette_score', 0):.3f}")
+            col3.metric("Communities", val_metrics.get('n_communities', 0))
+            col4.metric("Significant Edges", val_metrics.get('edge_significant_count', 0))
+
+        # TAB 5: Export
+        with tabs[5]:
+            st.subheader("Export & Post-Processing")
+            if st.button("Generate Markdown Report"):
+                report = generate_analysis_report(nx_graph, valid_concepts, concept_abstract_map, top_scores, distill_df, st.session_state.get('burst_df'), st.session_state.get('drift_df'), st.session_state.get('genealogy_df'), st.session_state.get('bridge_df'), st.session_state.get('motifs'), val_metrics, df_filtered)
+                st.download_button("📄 Download Report", data=report.encode('utf-8'), file_name="microstructure_report.md", mime="text/markdown")
+
+        # TAB 6: Extra Viz
+        with tabs[6]:
+            st.subheader("Extra Visualizations")
+            render_concept_timeline(df_filtered, valid_concepts, concept_abstract_map, theme=theme)
+            render_cooccurrence_heatmap(nx_graph, valid_concepts, concept_abstract_map, theme=theme)
+
+        # TAB 7: Advanced Analytics
+        with tabs[7]:
+            st.subheader("Advanced Analytics")
+            if st.session_state.get('burst_df') is not None:
+                st.dataframe(st.session_state.burst_df.head(20), width="stretch")
+
+        # TAB 8 (v6.3): Laser-Processing Configurations (v6.6 display rename)
+        with tabs[8]:
+            theme = THEME_PRESETS.get(st.session_state.get('theme', 'Bright (Default)'), THEME_PRESETS["Bright (Default)"])
+            render_numerical_models_physics_tab(theme=theme)
+
+        # TAB 9 (v6.3): Configuration-Abstract Association (v6.6 display rename)
+        with tabs[9]:
+            theme = THEME_PRESETS.get(st.session_state.get('theme', 'Bright (Default)'), THEME_PRESETS["Bright (Default)"])
+            st.header("Configuration ↔ Abstract Association")
+            st.caption(
+                "Computes a 6×N cosine similarity matrix between each numerical "
+                "configuration's physics text and each loaded abstract's embedding. "
+                "Brighter cells = stronger relevance."
+            )
+            # Build the abstracts list from the analysis_data all_texts cache.
+            all_texts = data.get("all_texts", [])
+            if isinstance(all_texts, dict):
+                abstracts_list = [all_texts.get(i, "") for i in range(max(all_texts.keys()) + 1)] if all_texts else []
+            else:
+                abstracts_list = list(all_texts)
+            if not abstracts_list:
+                st.info("No abstracts available — build the concept graph first.")
+            else:
+                # Cache key incorporates override hash so changes invalidate cache.
+                overrides_hash = hashlib.md5(
+                    json.dumps(st.session_state.get("model_physics_overrides", {}), sort_keys=True, default=str).encode()
+                ).hexdigest()[:8]
+                model_names, sim_matrix, top_per_model = associate_configs_with_abstracts(
+                    abstracts_list,
+                    _embed_model_state_key=overrides_hash,
+                )
+                render_config_abstract_association(
+                    sim_matrix=sim_matrix,
+                    model_names=model_names,
+                    top_per_model=top_per_model,
+                    abstracts=abstracts_list,
+                    theme=theme,
+                )
+
+        # TAB 10 (v6.3.3): Numerical Model Physics Q&A (MoE-powered)
+        with tabs[10]:
+            theme = THEME_PRESETS.get(st.session_state.get('theme', 'Bright (Default)'), THEME_PRESETS["Bright (Default)"])
+            render_numerical_model_physics_qa(theme=theme)
+
+        # TAB 11: Reasoning Dashboard (if available)
+        idx = 11
+        if has_reasoning:
+            with tabs[idx]:
+                render_reasoning_dashboard(nx_graph, valid_concepts, data.get("ontology"), data.get("extractor"))
+            idx += 1
+
+        # TAB: Microtransformer #2
+        with tabs[idx]:
+            render_microtransformer_kg_rag_tab(st.session_state.analysis_data, st.session_state.ontology)
+        idx += 1
+
+        # TAB: LLM-Guided Q&A
+        with tabs[idx]:
+            if "ontology" in st.session_state.analysis_data:
+                render_llm_qa_tab(st.session_state.analysis_data, st.session_state.analysis_data["ontology"])
+            else:
+                st.info("Please build the concept graph with ontology enabled first.")
+        idx += 1
+
+        # TAB: Computational Metrics
+        with tabs[idx]:
+            render_metrics_dashboard(get_metrics_logger())
+        idx += 1
+
+        # TAB: Multimodal Enrichment Delta (v7.6)
+        with tabs[idx]:
+            encoder_for_delta = None
+            try:
+                encoder_for_delta = load_embedding_model()
+                if "qdwa_delta_allocator" not in st.session_state or st.session_state.get("qdwa_delta_encoder_id") != id(encoder_for_delta):
+                    st.session_state.qdwa_delta_allocator = init_qdwa_allocator(ontology, encoder_for_delta)
+                    st.session_state.qdwa_delta_encoder_id = id(encoder_for_delta)
+                delta_allocator = st.session_state.qdwa_delta_allocator
+            except Exception as exc:
+                st.warning(f"Could not initialise QDWA encoder for delta comparison: {exc}")
+                delta_allocator = None
+            render_multimodal_enrichment_delta(df_filtered, selected_text_cols, nx_graph, delta_allocator)
+
+
+if __name__ == "__main__":
+    main()

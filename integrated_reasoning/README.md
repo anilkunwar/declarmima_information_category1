@@ -40,7 +40,7 @@ Category Name - Config A-F ( Uniformly implemented in 4d or aftermath).  Max. 1.
 
 [![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v4g-turquoise)](https://laser-microstructure-concept-graph-text-vision-based-reasoning4g.streamlit.app/) (laser processing parameters in Configs. more realisitc, powder processing more chanllenging than solid film, VLM similarity heatmap  fully  computed if schematic figures contain   per-configuration evidence and not computed if schematic figures contain no per-configuration evidence, multimodal qwen4:35b performing the role of LLM and VLM,1,048,576 tokens (1M tokens)  json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
 
-Multimodal  enrichment delta (MED)- how the image reading enhances the concept cloud
+Multimodal  enrichment delta (MED)- how the image reading enhances the concept cloud. The VLM extracts the concepts successfully from Version 5d and onwards.
 
 [![meaningtowords](https://img.shields.io/badge/lasermuconcepts-v5-blue)](https://laser-microstructure-concept-graph-text-vision-based-reasoning5.streamlit.app/) (Multimodal Enrichment Delta, MED = 0 , laser processing parameters in Configs. more realisitc, powder processing more chanllenging than solid film, VLM similarity heatmap  fully  computed if schematic figures contain   per-configuration evidence and not computed if schematic figures contain no per-configuration evidence, multimodal qwen4:35b performing the role of LLM and VLM,1,048,576 tokens (1M tokens)  json files - gt, customization of the bar diagram in qdwa, specific knowledge and text-image based query, laser-material interaction mechanism study)
 

@@ -15516,7 +15516,7 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
 
     if vlm_backend == "ollama" and not _model_has_vision(vlm_tag):
         st.sidebar.warning(
-            f"`{vlm_tag}` is a text-only model. Pass 0 will use a separate installed vision model for pixel reading; the selected model remains the text-reasoning engine."
+            f"`{vlm_tag}` is a multimodal model and can be used for both text and image reading. In this app  f"`{vlm_tag}` will be empoyed only for text reading. Pass 0 will use a separate installed vision model for pixel reading; the selected model remains the text-reasoning engine."
         )
 
     if vlm_backend == "ollama":

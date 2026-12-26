@@ -9546,7 +9546,7 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
         for idx, img in enumerate(image_inputs):
             figure_label = _figure_label_from_caption(image_captions[idx] if idx < len(image_captions) else "", idx)
             image_hash = _image_fingerprint(img)
-            cache_key = f"hf_vlm_pass0_v77_best_effort_{image_hash}_{self.model_name}_{max_side}_{int(use_tiles)}"
+            cache_key = f"hf_vlm_pass0_v78_ocr_best_effort_{image_hash}_{self.model_name}_{max_side}_{int(use_tiles)}"
             cached = st.session_state.get(cache_key)
             if isinstance(cached, dict) and cached.get("entities") is not None:
                 readings.append(cached)
@@ -9575,7 +9575,7 @@ class MultiImageVLMQueryAnalyzer(VLMQueryAnalyzer):
                     formatted = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
                     inputs = self.processor(text=[formatted], images=images_for_call, padding=True, return_tensors="pt").to(self.model.device)
                     with torch.no_grad():
-                        output = self.model.generate(**inputs, max_new_tokens=2048, do_sample=False)
+                        output = self.model.generate(**inputs, max_new_tokens=int(np.clip(st.session_state.get("vlm_num_predict", 6144), 512, 16384)), do_sample=False)
                     response = self.processor.decode(output[0][inputs.input_ids.shape[1]:], skip_special_tokens=True)
                     del inputs, output
                     return extract_json_from_vlm(response) or {}
@@ -10786,6 +10786,83 @@ def extract_json_from_vlm(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+
+def extract_json_salvage(text: str) -> Optional[Dict[str, Any]]:
+    """Recover valid top-level JSON fields and complete array members on truncation."""
+    parsed = extract_json_from_vlm(text)
+    if isinstance(parsed, dict):
+        # The legacy extractor may occasionally return a nested object after a
+        # truncated outer object. Prefer a recognizable Pass-0/transcription root.
+        if any(k in parsed for k in ("entities", "panels", "relationships", "strings", "image_summary")):
+            return parsed
+    if not text:
+        return None
+    candidate = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", str(text), flags=re.I | re.S)
+    try:
+        from json_repair import repair_json
+        repaired_value = json.loads(repair_json(candidate))
+        if isinstance(repaired_value, dict):
+            return repaired_value
+    except Exception:
+        pass
+
+    # Salvage complete objects from known top-level arrays. Never return an
+    # arbitrary nested object as if it were the response root.
+    recovered: Dict[str, Any] = {}
+    array_names = ("entities", "panels", "relationships", "stages", "strings")
+    for key in array_names:
+        match = re.search(r'"' + re.escape(key) + r'"\s*:\s*\[', candidate)
+        if not match:
+            continue
+        pos = match.end()
+        depth = 0
+        quoted = False
+        escaped = False
+        item_start = None
+        items = []
+        while pos < len(candidate):
+            ch = candidate[pos]
+            if quoted:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    quoted = False
+            else:
+                if ch == '"':
+                    quoted = True
+                elif ch == "{" and depth == 0:
+                    item_start = pos
+                    depth = 1
+                elif ch == "{" and depth > 0:
+                    depth += 1
+                elif ch == "}" and depth > 0:
+                    depth -= 1
+                    if depth == 0 and item_start is not None:
+                        fragment = candidate[item_start:pos + 1]
+                        try:
+                            item = json.loads(re.sub(r",\s*([}\]])", r"\1", fragment))
+                            if isinstance(item, dict):
+                                items.append(item)
+                        except Exception:
+                            pass
+                        item_start = None
+                elif ch == "]" and depth == 0:
+                    break
+            pos += 1
+        if items:
+            recovered[key] = items
+    for key in ("image_summary", "figure_type"):
+        match = re.search(r'"' + re.escape(key) + r'"\s*:\s*"((?:\\.|[^"\\])*)"', candidate)
+        if match:
+            try:
+                recovered[key] = json.loads('"' + match.group(1) + '"')
+            except Exception:
+                recovered[key] = match.group(1)
+    return recovered or None
+
+
 def recover_config_descriptions_from_prose(text: str) -> Dict[str, str]:
     """Fallback: scan prose for model/panel descriptions when JSON fails.
 
@@ -11293,6 +11370,70 @@ SCHEMATIC_READER_SCHEMA: Dict[str, Any] = {
 }
 
 
+
+TRANSCRIBE_SYSTEM = r"""You are an OCR transcription assistant for scientific figures.
+Read visible printed text only. Transcribe labels, numbers, units, Greek letters,
+subscripts, legends and colored annotations faithfully. Do not interpret the
+science, infer missing text, or use captions/filenames. Return only JSON with a
+`strings` array. Each item must contain `text`, `panel_id`, `visible_cue`, and
+`confidence` (0..1). Preserve uncertain glyphs with [?]."""
+
+TRANSCRIBE_SCHEMA: Dict[str, Any] = {
+    "type": "object", "properties": {"strings": {"type": "array", "items": {
+        "type": "object", "properties": {
+            "text": {"type": "string"}, "panel_id": {"type": "string"},
+            "visible_cue": {"type": "string"}, "confidence": {"type": "number"}
+        }, "required": ["text", "panel_id", "visible_cue", "confidence"]
+    }}}, "required": ["strings"]
+}
+
+LASER_LEXICON = {
+    "laser": "laser_and_beam", "beam": "laser_and_beam", "gaussian": "laser_and_beam",
+    "flat-top": "laser_and_beam", "ring": "laser_and_beam", "bessel": "laser_and_beam",
+    "power": "process_parameters", "speed": "process_parameters", "scan": "process_parameters",
+    "wavelength": "process_parameters", "melt pool": "melt_pool", "pool": "melt_pool",
+    "solidification": "microstructure", "grain": "microstructure", "dendrite": "microstructure",
+    "cellular": "microstructure", "microstructure": "microstructure", "porosity": "defects",
+    "crack": "defects", "spatter": "defects", "temperature": "interaction_physics",
+    "thermal": "interaction_physics", "fe": "alloys_materials", "cr": "alloys_materials",
+    "ni": "alloys_materials", "co": "alloys_materials", "mn": "alloys_materials",
+}
+_SAFE_CATEGORIES = {"alloys_materials", "laser_and_beam", "process_parameters", "interaction_physics",
+                    "melt_pool", "microstructure", "defects", "characterization", "modeling",
+                    "calibration", "uncertainty", "geometry", "methods", "data", "general"}
+
+def strings_to_entities(strings: List[Dict[str, Any]], figure_label: str, min_confidence: float = 0.30) -> List[Dict[str, Any]]:
+    """Map OCR strings to conservative, provenance-bearing Pass 0 entities."""
+    entities = []
+    seen = set()
+    for item in strings or []:
+        if not isinstance(item, dict):
+            continue
+        text_value = str(item.get("text", "")).strip()
+        if not text_value:
+            continue
+        try:
+            confidence = float(np.clip(float(item.get("confidence", 0.0)), 0.0, 1.0))
+        except Exception:
+            confidence = 0.0
+        if confidence < min_confidence:
+            continue
+        key = re.sub(r"\s+", " ", text_value).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        lower = key
+        category = next((v for k, v in LASER_LEXICON.items() if re.search(r"\b" + re.escape(k) + r"\b", lower)), "general")
+        if category not in _SAFE_CATEGORIES:
+            category = "general"
+        entities.append({"category": category, "name": text_value, "value": "", "unit": "",
+            "panel_id": str(item.get("panel_id") or "not_found"), "verbatim_text": text_value,
+            "visible_cue": str(item.get("visible_cue") or "OCR-transcribed visible text"),
+            "value_kind": "printed", "confidence": confidence, "synonyms": [],
+            "figure": figure_label, "provenance": "VLM Pass 0 — OCR transcription fallback"})
+    return entities
+
+
 def _model_has_vision(tag: str) -> bool:
     """Return whether an Ollama model family accepts image inputs.
 
@@ -11687,6 +11828,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
 
             opts = dict(_VLM_PINNED_OPTIONS)
             opts["num_ctx"] = self.num_ctx
+            opts["num_predict"] = int(np.clip(st.session_state.get("vlm_num_predict", 6144), 512, 16384))
 
             try:
                 response = client.chat(
@@ -11777,6 +11919,29 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                 return original
         return None
 
+    def _recover_via_transcription(self, client: Any, image_b64: str, figure_label: str,
+                                   vision_tag: str, existing: Dict[str, Any]) -> Dict[str, Any]:
+        """OCR-only recovery; adds text entities without rewriting figure structure."""
+        raw = self._call_vlm_pass(client, TRANSCRIBE_SYSTEM,
+            f"Transcribe every visible text string in this image for {figure_label}.",
+            [image_b64], TRANSCRIBE_SCHEMA, model_tag=vision_tag)
+        parsed = extract_json_salvage(raw) or {}
+        recovered = strings_to_entities(parsed.get("strings", []), figure_label, min_confidence=0.30)
+        merged = dict(existing)
+        entities = list(existing.get("entities", []) or [])
+        known = {re.sub(r"\s+", " ", str(e.get("verbatim_text") or e.get("name") or "")).casefold() for e in entities}
+        added = []
+        for entity in recovered:
+            key = re.sub(r"\s+", " ", entity.get("verbatim_text", "")).casefold()
+            if key and key not in known:
+                entities.append(entity); added.append(entity); known.add(key)
+        merged["entities"] = entities
+        audit = {"figure_label": figure_label, "raw_response": str(raw)[:30000],
+                 "strings": parsed.get("strings", []) or [], "entities_added": added,
+                 "added_count": len(added)}
+        st.session_state.setdefault("last_pass0_transcription", []).append(audit)
+        return merged
+
     def _run_schematic_pass0(
         self, client: Any, image_inputs: List["Image.Image"], image_captions: List[str], vision_tag: str
     ) -> List[Dict[str, Any]]:
@@ -11788,6 +11953,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
         """
         readings: List[Dict[str, Any]] = []
         debug_records: List[Dict[str, Any]] = []
+        st.session_state["last_pass0_transcription"] = []
         max_side = int(st.session_state.get("vlm_pass0_max_side", 2048))
         min_confidence = float(st.session_state.get("vlm_pass0_min_confidence", 0.35))
         min_confidence = float(np.clip(min_confidence, 0.0, 1.0))
@@ -11801,7 +11967,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
             image_id = f"Uploaded image {idx + 1}"
             image_hash = _image_fingerprint(img)
             cache_key = (
-                f"vlm_pass0_v77_best_effort_{image_hash}_{vision_tag}_"
+                f"vlm_pass0_v78_ocr_best_effort_{image_hash}_{vision_tag}_"
                 f"{max_side}_{int(use_tiles)}_{min_confidence:.2f}"
             )
             cached = st.session_state.get(cache_key)
@@ -11859,12 +12025,11 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                     client, SCHEMATIC_READER_SYSTEM, user_text, all_images,
                     SCHEMATIC_READER_SCHEMA, model_tag=vision_tag,
                 )
-                parsed = extract_json_from_vlm(raw_response) or {}
+                parsed = extract_json_salvage(raw_response) or {}
                 validated = validate_schematic_reading(
                     parsed, figure_label, min_confidence=min_confidence
                 )
                 readable = bool(validated.get("image_quality", {}).get("readable", True))
-
                 # Re-read zoomed tiles if small labels/panels were not recovered.
                 if use_tiles and (not readable or len(validated["panels"]) < 8):
                     retry_text = (
@@ -11882,7 +12047,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                         SCHEMATIC_READER_SCHEMA, model_tag=vision_tag,
                     )
                     retry = validate_schematic_reading(
-                        extract_json_from_vlm(raw_retry) or {},
+                        extract_json_salvage(raw_retry) or {},
                         figure_label,
                         min_confidence=min(min_confidence, 0.30),
                     )
@@ -11919,7 +12084,7 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                     )
                     raw_retry = raw_retry or raw_full_retry
                     full_retry = validate_schematic_reading(
-                        extract_json_from_vlm(raw_full_retry) or {},
+                        extract_json_salvage(raw_full_retry) or {},
                         figure_label,
                         min_confidence=min(min_confidence, 0.30),
                     )
@@ -11936,6 +12101,20 @@ class OllamaVLMQueryAnalyzer(LLMQueryAnalyzer):
                         validated["image_quality"] = full_retry["image_quality"]
                     if len(str(full_retry.get("image_summary", ""))) > len(str(validated.get("image_summary", ""))):
                         validated["image_summary"] = full_retry.get("image_summary", "")
+
+                # OCR recovery is conditional and additive: never replace stages,
+                # panels, or relationships from the schematic reader.
+                recover_enabled = bool(st.session_state.get("vlm_pass0_transcription_fallback", True))
+                recover_below = int(st.session_state.get("vlm_pass0_recover_below", 8))
+                if recover_enabled and len(validated.get("entities", [])) < recover_below:
+                    try:
+                        validated = self._recover_via_transcription(
+                            client, full_b64, figure_label, vision_tag, validated
+                        )
+                    except Exception as transcription_exc:
+                        st.session_state.setdefault("last_pass0_transcription", []).append({
+                            "figure_label": figure_label, "error": f"{type(transcription_exc).__name__}: {transcription_exc}",
+                            "entities_added": [], "added_count": 0})
 
                 # Bind the reading to its own input index and figure label. This
                 # avoids loop-variable leakage and stale cache labels in multi-image runs.
@@ -16013,6 +16192,20 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
         value=2048, step=256, key="vlm_pass0_max_side",
     )
     st.sidebar.slider(
+        "VLM output token budget", min_value=1024, max_value=16384,
+        value=6144, step=512, key="vlm_num_predict",
+        help="Maximum generated tokens per Ollama VLM call. Increase for dense multi-panel figures; larger values may increase latency.",
+    )
+    st.sidebar.checkbox(
+        "Enable OCR transcription fallback for sparse Pass 0 readings",
+        value=True, key="vlm_pass0_transcription_fallback",
+        help="Runs a separate OCR-only pass only when the schematic reader returns fewer than the configured number of entities. It adds text entities without changing panels, stages, or relationships.",
+    )
+    st.sidebar.slider(
+        "Run OCR fallback below this entity count", min_value=1, max_value=30,
+        value=8, step=1, key="vlm_pass0_recover_below",
+    )
+    st.sidebar.slider(
         "Pass 0 minimum evidence confidence", min_value=0.0, max_value=0.9,
         value=0.35, step=0.05, key="vlm_pass0_min_confidence",
         help=(
@@ -16029,6 +16222,16 @@ def render_llm_query_panel(ontology: Any, expander: DynamicOntologyExpander, ful
             "after analysis. Raw responses are stored only in the current Streamlit session."
         ),
     )
+
+    if st.session_state.get("last_pass0_transcription"):
+        with st.sidebar.expander("OCR transcription fallback audit", expanded=False):
+            _ocr_audit = st.session_state.get("last_pass0_transcription", []) or []
+            st.dataframe(pd.DataFrame([{
+                "Figure": x.get("figure_label", ""),
+                "Strings returned": len(x.get("strings", []) or []),
+                "Entities added": x.get("added_count", 0),
+                "Error": x.get("error", ""),
+            } for x in _ocr_audit]), use_container_width=True, hide_index=True)
 
     # Ollama's default context is too small for multi-figure visual analysis.
     # Use 65,536 as the starting budget whenever Qwen4 is active (primary

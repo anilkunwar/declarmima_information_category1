@@ -1,0 +1,89 @@
+﻿Acronym,Full name,Pillar / group,Weighted degree rank,Labelled in chart
+MA,Multicomponent Alloy,material,8486.1,true
+HEA,High Entropy Alloy,material,7406,true
+PT,Phase Transformation,phenomenon,7192.5,true
+LBP,Laser Beam Profile,parameter,4525.5,true
+MP,Melt Pool,material,3252.2,true
+MOR,Morphology,microstructure,2701.3,true
+MPG,Melt Pool Geometry,parameter,2287.155,true
+LP,Laser Power,parameter,2040.5,true
+PD,Precipitate Distribution,microstructure,2028.6,true
+HMT,Heat Mass Transfer,process,1863.4,true
+PPD,Powder Packing Density,parameter,1754.2,true
+GG,Grain Growth,phenomenon,1547,true
+ME,Microstructure Evolution,phenomenon,1459.085,true
+MC,Marangoni Convection,process,1087.8,true
+PF,Porosity Formation,phenomenon,984.2,true
+TD,Texture Development,phenomenon,886.2,true
+REC,Recrystallization,phenomenon,676.2,true
+KM,Keyhole Mode,phenomenon,669.9,true
+PFM,Phase Field Method,method,585.9,true
+MC2,Multiphysics Coupling,method,555.8,true
+SYN,Synchrotron,method,384.3,true
+TGA,Thermal Gradient Axis,parameter,331.1,true
+BPC,Beam Profile Configuration,microstructure,329,true
+DG,Dendritic Growth,phenomenon,319.2,true
+ABS,Absorptivity,property,282.8,true
+RS,Residual Stress,property,281.4,true
+ICM,Intermetallic Compounds Multicomponent,material,250.6,true
+AD,Alloy Design,method,237.3,true
+MV,Model Validation,method,210,true
+SSS,Solid Solution Strengthening,property,199.5,true
+GVATG,Growth Velocity And Thermal Gradient,parameter,153.3,true
+SF,Spatter Formation,phenomenon,150.76,true
+TF,Temperature Field,parameter,137.9,true
+PB,Powder Bed,material,123.2,true
+MIC,Microsegregation,microstructure,122.5,true
+IE,Interfacial Energy,property,105,true
+GFE,Gibbs Free Energy,property,94.5,true
+GAI,Grains And Interface,microstructure,83.3,true
+CATD,Calphad And Temperature Dependence,method,82.6,true
+DS,Defect Suppression,process,73.5,true
+PIML,Physics Informed Machine Learning,method,65.8,true
+EP,Element Partitioning,phenomenon,59.5,true
+SR,Surface Roughness,property,57.895,true
+RO,Robustness Optimization,method,55.3,true
+MAPI,Material And Powder Inputs,material,44.8,true
+PIDT,Physics Informed Digital Twins,method,44.8,true
+PS,Process Stability,parameter,43.4,true
+BI,Balling Instability,phenomenon,42.955,true
+SS,Solidification Structure,microstructure,39.9,true
+RT,Ray Tracing,method,39.2,true
+XRD,Xrd,method,38.5,true
+SS2,Solid Substrate,material,30.8,true
+TEM,Tem,method,23.1,true
+CBL,Cet Band Label,parameter,21.7,true
+EBS,Ebsd,method,21.7,true
+LOFP,Lack Of Fusion Porosity,phenomenon,20.75,true
+OA,Orientation Angles,method,18.9,true
+SOGI,Stage Oval Grains Interface,general,16.8,true
+MPD,Melt Pool Depression,phenomenon,16.37,true
+PPU,Process Parameter Uncertainty,parameter,14.305,true
+RAO,Roughness And Oxidation,general,13.3,true
+VMSF,Von Mises Stress Field,method,13.3,true
+CDOP,C Dependence Of Property,method,11.9,true
+DAT,Data,general,11.2,true
+EP2,Error Propagation,method,11.2,true
+PFOP,Phase Field Order Parameter,parameter,10.785,true
+TD2,Thermodynamic Database,method,9.8,true
+CO,Composition Optimization,parameter,9.1,true
+TALSH,Time And Length Scale Hierarchy,general,9.1,true
+VAPC,Virtual And Physical Calibration,method,9.1,true
+NUPD,Non Uniform Packing Density,microstructure,8.4,true
+DTWRR,Depth To Width Ratio Regimes,general,7.7,true
+SC,Statistical Confidence,property,7.7,true
+SOMPI,Stage Oval Material Powder Inputs,general,6.3,true
+RP,Recoil Pressure,property,6.125,true
+CM,Conduction Mode,phenomenon,5.825,true
+BFO,Beam Focusing Optics,parameter,4.9,true
+SSP,Spot Size Parameter,parameter,4.9,true
+RPD,Robust Parameter Design,method,4.455,true
+IR,Interaction Regime,general,4.2,true
+BLL,Beer Lambert Law,phenomenon,3.5,true
+LBUCH,Laser Based Uncertainties Central Hub,property,3.5,true
+PDOC,Property Dependence On Composition,method,3.5,true
+CD,Compositional Difference,material,2.1,true
+GVA,Growth Velocity Axis,parameter,2.1,true
+LSA,Length Scale Axis,general,1.4,true
+PDTP,Physics Data Tuned Parameters,method,1.4,true
+PCE,Polynomial Chaos Expansion,method,0.955,true

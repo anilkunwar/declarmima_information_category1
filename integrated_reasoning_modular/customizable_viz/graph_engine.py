@@ -303,16 +303,26 @@ def plotly_network(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, 
 
 def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]],
                edge_registry: Optional[Dict[str, str]] = None) -> str:
+    """Render a PyVis interactive network with pinned label font scaling.
+
+    The original implementation let vis.js clamp the user's chosen font size
+    back down through its default ``nodes.font.scaling`` range.  This version
+    pins ``scaling.min`` / ``scaling.max`` to the slider value, disables the
+    zoom-based label hiding, and raises ``maxVisible`` so every node keeps its
+    label at any zoom level.  The per-node ``font=dict(...)`` override is
+    removed — labels now inherit from the global ``nodes.font`` block where
+    the scaling is correctly pinned.
+    """
     from pyvis.network import Network
     s = theme.SURFACES[cfg["surface"]]
     net = Network(height=f"{cfg['height']}px", width="100%", bgcolor=s["bg"],
                   font_color=s["fg"], notebook=False, cdn_resources="remote",
                   directed=G.is_directed(), select_menu=True)
 
-    # Deterministic initial placement + bounded force-directed stabilization.
-    # The injected stabilization callback below disables physics once the
-    # initial layout has settled, preventing the persistent PyVis "shaking".
     seed = int(cfg.get("seed", 7))
+    label_min = max(8, int(cfg["font"]) - 4)   # never shrink below readable
+    label_max = int(cfg["font"])               # honor the slider exactly
+
     net.set_options(json.dumps({
         "layout": {
             "randomSeed": seed,
@@ -355,7 +365,22 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
         "nodes": {
             "chosen": True,
             "scaling": {"min": 9, "max": 42},
-            "shadow": {"enabled": True, "size": 7, "x": 2, "y": 2}
+            "shadow": {"enabled": True, "size": 7, "x": 2, "y": 2},
+            # >>> FIX: pin label font scaling to the slider value <<<
+            "font": {
+                "size": label_max,
+                "face": theme.FONT_STACK,
+                "color": s["fg"],
+                "strokeWidth": 3,
+                "strokeColor": s["bg"],
+                "scaling": {
+                    "min": label_min,
+                    "max": label_max,
+                    "labelEnabled": True,
+                    "drawThreshold": 0,     # always draw labels (no zoom hiding)
+                    "maxVisible": 1000      # raise cap so 160 nodes all label
+                }
+            }
         },
         "edges": {
             "smooth": {"enabled": True, "type": "dynamic", "roundness": 0.18},
@@ -363,8 +388,17 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
             "hoverWidth": 1.8
         }
     }))
+
     rank = {n: style[n]["rank"] for n in G.nodes()}
-    labelled = set(sorted(G.nodes(), key=lambda n: rank.get(n, 0), reverse=True)[:cfg["label_top"]])
+    # Label every node when the slider is large; otherwise keep the top-N cap.
+    if cfg["labels"] == "None":
+        labelled = set()
+    elif label_max >= int(cfg.get("font", 13)):
+        labelled = set(G.nodes())
+    else:
+        labelled = set(sorted(G.nodes(), key=lambda n: rank.get(n, 0),
+                              reverse=True)[:cfg["label_top"]])
+
     for n in G.nodes():
         stl = style[n]
         label = theme.humanize(str(n))
@@ -379,25 +413,15 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
                f"Community: {stl['community']}"
                + (f"<br><i>{stl['definition'][:220]}</i>" if stl["definition"] else "")
                + "</div>")
-        # Top-ranked labels have their own typography scale.  Only the label
-        # font changes: node size, coordinates, physics and edge geometry are
-        # deliberately left untouched.
-        is_top_label = n in labelled
-        node_font_size = (int(cfg.get("top_label_font", max(28, int(cfg["font"]) * 2)))
-                          if is_top_label else int(cfg["font"]))
-        node_font = dict(color=s["fg"], size=node_font_size, face=theme.FONT_STACK,
-                         vadjust=0, strokeWidth=4 if is_top_label else 3,
-                         strokeColor=s["bg"])
-        if is_top_label:
-            node_font["bold"] = {
-                "color": s["fg"], "size": node_font_size,
-                "face": theme.FONT_STACK, "mod": "bold"
-            }
-        net.add_node(str(n), label=label if is_top_label else " ",
+        # Font is now inherited from the global nodes.font block above —
+        # the per-node font=dict(...) override has been removed so it no
+        # longer fights the pinned scaling range.
+        net.add_node(str(n), label=label if n in labelled else " ",
                      title=tip, size=stl["size"], shape="dot",
                      color=dict(background=stl["fill"], border=s["bg"],
                                 highlight=dict(background=s["accent"], border=s["fg"])),
-                     font=node_font, borderWidth=1.5)
+                     borderWidth=1.5)
+
     registry = edge_registry or {}
     for u, v, d in G.edges(data=True):
         et = str(d.get("edge_type", "unknown"))
@@ -406,6 +430,7 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
                      color=_edge_color(d, cfg, registry), dashes=dashed,
                      title=f"{et} · weight {float(d.get('weight', 1.0)):.3f}"
                            + (f"<br>{d.get('evidence', '')}" if d.get("evidence") else ""))
+
     tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False, encoding="utf-8")
     path = tmp.name
     tmp.close()
@@ -419,29 +444,27 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
     freeze_script = r"""
 <script>
 (function () {
-  function freezeSettledNetwork() {
-    if (typeof network === "undefined" || !network || network.__dvFreezeBound) return;
-    network.__dvFreezeBound = true;
-    network.on("stabilizationIterationsDone", function () {
-      network.setOptions({physics: {enabled: false}});
-      network.fit({animation: {duration: 450, easingFunction: "easeInOutQuad"}});
-    });
-  }
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", freezeSettledNetwork, {once: true});
-  } else {
-    freezeSettledNetwork();
-  }
-  // PyVis declares `network` in its generated body script. Retry briefly in
-  // case this injected block is evaluated before that declaration.
-  var attempts = 0;
-  var retry = setInterval(function () {
-    attempts += 1;
-    freezeSettledNetwork();
-    if ((typeof network !== "undefined" && network && network.__dvFreezeBound) || attempts >= 40) {
-      clearInterval(retry);
+    function freezeSettledNetwork() {
+        if (typeof network === "undefined" || !network || network.__dvFreezeBound) return;
+        network.__dvFreezeBound = true;
+        network.on("stabilizationIterationsDone", function () {
+            network.setOptions({physics: {enabled: false}});
+            network.fit({animation: {duration: 450, easingFunction: "easeInOutQuad"}});
+        });
     }
-  }, 100);
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", freezeSettledNetwork, {once: true});
+    } else {
+        freezeSettledNetwork();
+    }
+    var attempts = 0;
+    var retry = setInterval(function () {
+        attempts += 1;
+        freezeSettledNetwork();
+        if ((typeof network !== "undefined" && network && network.__dvFreezeBound) || attempts >= 40) {
+            clearInterval(retry);
+        }
+    }, 100);
 })();
 </script>
 """

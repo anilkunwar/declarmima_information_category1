@@ -251,7 +251,7 @@ def render(concepts: List[Dict[str, Any]], relationships: List[Dict[str, Any]],
                                  if any(x["classification"] == c for x in concepts)])
             + [max(0.05, float(c.get("confidence", 0.5))) for c in concepts],
             categorize or (lambda n: "Unmapped / general"),
-            title="MED provenance hierarchy")
+            title="MED provenance hierarchy", key_prefix="med_dh")
         return
 
     with st.container(border=True):

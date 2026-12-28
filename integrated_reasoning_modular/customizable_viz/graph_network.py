@@ -3,6 +3,7 @@
 """Visualization tab · enhanced interactive concept graph (2D / 3D / PyVis / arc / table)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Dict, List, Optional, Set
 
 import networkx as nx
@@ -32,11 +33,34 @@ TYPE_MAP = {
 }
 
 
+# ----------------------------------------------------------------------
+# v8.1 — central acronym generator (single source of truth for ALL views)
+# ----------------------------------------------------------------------
+def _acronym_base(name: str) -> str:
+    words = re.findall(r"[A-Za-z]+|\d+", str(name).replace("_", " ").replace("-", " "))
+    if len(words) <= 1:                      # single token / formula (cu6sn5) → first 3 chars
+        return re.sub(r"[^A-Za-z0-9]", "", str(name))[:3].upper() or "N"
+    letters = "".join(w[0] for w in words if w and w[0].isalpha())
+    return (letters or str(name)[:3]).upper()[:6]
+
+
+def _build_acronym_map(nodes, rank: Dict[Any, float]) -> Dict[str, str]:
+    """Deterministic acronyms, ranked order, collisions suffixed (MP, MP2, MP3…)."""
+    ordered = sorted(nodes, key=lambda n: (-float(rank.get(n, 0.0)), str(n)))
+    counts: Dict[str, int] = {}
+    mapping: Dict[str, str] = {}
+    for n in ordered:
+        base = _acronym_base(n)
+        counts[base] = counts.get(base, 0) + 1
+        mapping[str(n)] = base if counts[base] == 1 else f"{base}{counts[base]}"
+    return mapping
+
+
 def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
            categorize: Callable[[str], str],
            edge_registry: Optional[Dict[str, str]] = None,
            valid_concepts: Optional[List[str]] = None) -> None:
-    console.seed(DEFAULTS)
+    console.seed(DEFAULTS)          # MUST be idempotent: seed only missing keys
     console.inject_css()
     if nx_graph is None or nx_graph.number_of_nodes() == 0:
         st.info("No graph to display — build the concept graph first.")
@@ -64,7 +88,10 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
         palette = b[1].selectbox("Palette", ["Global"] + theme.PALETTE_NAMES, key="gn_palette")
         seq = b[2].selectbox("Ramp colormap", theme.SEQUENTIAL, key="gn_seq",
                              disabled=color_by != "Centrality ramp")
-        font = b[3].slider("Label size", 8, 24, key="gn_font")
+        # v8.1: font range extended 24 → 50
+        font = b[3].slider("Label size", 8, 50, key="gn_font",
+                           help="Applies to Plotly text, PyVis node labels and arc labels. "
+                                "At sizes > 24, reduce 'Label top-N' to avoid overlap.")
         height = b[4].slider("Height (px)", 420, 1200, step=20, key="gn_height")
 
         c = st.columns(5)
@@ -88,9 +115,10 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
                                 key="gn_edge_color_by")
         labels = e[3].selectbox("Labels", ["Truncated", "Full", "Acronyms", "None"], key="gn_labels")
         label_top = e[4].slider(
-            "Label top-N nodes", 0, 150, key="gn_label_top",
+            "Label top-N nodes", 0, 500, key="gn_label_top",
             help="How many of the highest-ranked nodes carry a text label (0 = none). "
-                 "The set is computed once here and honoured by every view.")
+                 "Enforced here in the style dict AND passed via cfg['labelled'] — "
+                 "every view must honour it. 'Full' means full TEXT, not all nodes.")
 
         f = st.columns([1.2, 1, 2, 2])
         label_chars = f[0].slider("Truncate at", 8, 48, key="gn_label_chars")
@@ -119,12 +147,6 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
         return
 
     comms = ge.communities(G)
-
-    # ------------------------------------------------------------------
-    # v8.0 label pipeline — single source of truth.
-    # "Labels = None" disables labelling entirely; otherwise the top-N slider
-    # selects how many nodes (ranked by the active size metric) carry text.
-    # ------------------------------------------------------------------
     top_n = 0 if labels == "None" else int(label_top)
 
     cfg = dict(view=view, surface=surface_name, palette=palette_name, seq=seq,
@@ -139,39 +161,65 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
                title="Concept graph · laser–microstructure interaction")
     style = ge.node_style(G, cfg, pal, categorize, comms)
 
-    # The labelled set is derived HERE once, from the same centrality ranks the
-    # node sizes use, and handed to every renderer through cfg["labelled"].
-    # Stored as a sorted list (not a set) so export metadata stays JSON-safe.
+    # ------------------------------------------------------------------
+    # v8.1 — label enforcement, single source of truth.
+    # The labelled set is computed ONCE from the same centrality ranks the
+    # node sizes use, then written back INTO the style dict so even a
+    # renderer that only reads style[n]["label"] obeys the slider.
+    # ------------------------------------------------------------------
     rank = {n: style[n]["rank"] for n in G.nodes()}
     labelled_ids: Set[Any] = (
         set(sorted(G.nodes(), key=lambda n: rank.get(n, 0.0), reverse=True)[:top_n])
         if top_n > 0 else set()
     )
-    cfg["labelled"] = sorted(labelled_ids)
+    cfg["labelled"] = sorted(labelled_ids, key=str)
+
+    acronym_map: Dict[str, str] = (
+        _build_acronym_map(G.nodes(), rank) if labels == "Acronyms" else {}
+    )
+    cfg["acronym_map"] = acronym_map   # renderers MUST use this, not invent their own
+
+    for n in G.nodes():
+        s = style[n]
+        s["show_label"] = n in labelled_ids
+        if n not in labelled_ids:
+            for k in ("label", "text", "display_label"):
+                if k in s:
+                    s[k] = ""
+        elif labels == "Acronyms":
+            for k in ("label", "text", "display_label"):
+                if k in s:
+                    s[k] = acronym_map.get(str(n), s[k])
 
     m = st.columns(5)
     m[0].metric("Nodes shown", G.number_of_nodes())
     m[1].metric("Edges shown", G.number_of_edges())
     m[2].metric("Communities", len(set(comms.values())))
     m[3].metric("Density", f"{nx.density(G):.3f}")
-    m[4].metric("Labelled", len(labelled_ids))   # truth, not the raw slider
+    m[4].metric("Labelled", len(labelled_ids))
 
     nodes_df = ge.node_table(G, style, categorize, concept_abstract_map)
     edges_df = ge.edge_table(G)
+
+    view_meta = {"nodes": G.number_of_nodes(), "edges": G.number_of_edges(),
+                 "labelled": len(labelled_ids),
+                 "config": {k: v for k, v in cfg.items() if k != "labelled"}}
 
     if view == "PyVis interactive":
         html = ge.pyvis_html(G, cfg, style, edge_registry)
         rec = exportkit.register(TAB, "concept_graph_pyvis", "Concept graph · PyVis interactive",
                                  html=html, table=nodes_df,
-                                 meta={"nodes": G.number_of_nodes(), "edges": G.number_of_edges(),
-                                       "layout": "force (barnesHut)", "labelled": len(labelled_ids),
-                                       "config": {k: v for k, v in cfg.items() if k != "labelled"}})
+                                 meta={**view_meta, "layout": "force (barnesHut)"})
         st.components.v1.html(html, height=int(height) + 20, scrolling=True)
         exportkit.export_bar(rec)
     elif view == "Ranked table":
-        st.dataframe(nodes_df, use_container_width=True, hide_index=True)
+        show_df = nodes_df.copy()
+        if acronym_map and len(show_df):
+            show_df.insert(1, "Acronym",
+                           show_df.iloc[:, 0].astype(str).map(acronym_map).fillna(""))
+        st.dataframe(show_df, use_container_width=True, hide_index=True)
         rec = exportkit.register(TAB, "concept_graph_table", "Concept centrality ranking",
-                                 table=nodes_df, meta={"metric": size_metric})
+                                 table=show_df, meta={"metric": size_metric})
         exportkit.export_bar(rec)
     else:
         dim = 3 if view == "Plotly 3D" else 2
@@ -184,9 +232,7 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
             key = "concept_graph_2d" if dim == 2 else "concept_graph_3d"
             title = f"Concept graph · {view}"
         rec = exportkit.register(TAB, key, title, fig=fig, table=nodes_df,
-                                 meta={"layout": lay, "nodes": G.number_of_nodes(),
-                                       "edges": G.number_of_edges(), "labelled": len(labelled_ids),
-                                       "config": {k: v for k, v in cfg.items() if k != "labelled"}})
+                                 meta={**view_meta, "layout": lay})
         exportkit.show(fig)
         exportkit.export_bar(rec)
 
@@ -194,6 +240,31 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
                      for k in theme.PILLAR_ORDER
                      if any(s["group"] == theme.PILLAR_DISPLAY[k] for s in style.values())]
                     or [{"color": pal["Unmapped / general"], "label": "Centrality ramp"}])
+
+    # ------------------------------------------------------------------
+    # v8.1 — Acronym ↔ full-name mapping, shown below EVERY view.
+    # ------------------------------------------------------------------
+    if labels == "Acronyms" and acronym_map:
+        map_df = pd.DataFrame(
+            [{"Acronym": acronym_map[str(n)],
+              "Full name": str(n).replace("_", " ").title(),
+              "Pillar / group": style[n].get("group", ""),
+              f"{size_metric} rank": round(float(rank.get(n, 0.0)), 4),
+              "Labelled in chart": str(n) in {str(x) for x in labelled_ids}}
+             for n in G.nodes()],
+        ).sort_values([f"{size_metric} rank", "Full name"],
+                      ascending=[False, True]).reset_index(drop=True)
+        with st.expander("🔤 Acronym ↔ full-name mapping", expanded=True):
+            st.caption("Acronyms are generated deterministically from centrality rank; "
+                       "collisions are suffixed (MP, MP2, …). Hover tooltips always show "
+                       "the full name. Only the top-N labelled nodes display text in the chart.")
+            st.dataframe(map_df, use_container_width=True, hide_index=True)
+            st.download_button("⬇ Acronym map CSV",
+                               map_df.to_csv(index=False).encode("utf-8"),
+                               "concept_acronym_map.csv", "text/csv",
+                               key="gn_acronym_dl", use_container_width=True)
+        exportkit.register(TAB, "concept_acronym_map",
+                           "Acronym ↔ full-name mapping", table=map_df)
 
     with st.expander("Node & edge tables", expanded=False):
         t1, t2 = st.columns(2)

@@ -308,8 +308,61 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
     net = Network(height=f"{cfg['height']}px", width="100%", bgcolor=s["bg"],
                   font_color=s["fg"], notebook=False, cdn_resources="remote",
                   directed=G.is_directed(), select_menu=True)
-    net.barnes_hut(gravity=-3200, central_gravity=0.22, spring_length=140,
-                   spring_strength=0.045, damping=0.62, overlap=0.2)
+
+    # Deterministic initial placement + bounded force-directed stabilization.
+    # The injected stabilization callback below disables physics once the
+    # initial layout has settled, preventing the persistent PyVis "shaking".
+    seed = int(cfg.get("seed", 7))
+    net.set_options(json.dumps({
+        "layout": {
+            "randomSeed": seed,
+            "improvedLayout": True
+        },
+        "physics": {
+            "enabled": True,
+            "solver": "barnesHut",
+            "barnesHut": {
+                "gravitationalConstant": -2600,
+                "centralGravity": 0.24,
+                "springLength": 155,
+                "springConstant": 0.045,
+                "damping": 0.88,
+                "avoidOverlap": 0.35
+            },
+            "minVelocity": 0.75,
+            "maxVelocity": 18,
+            "timestep": 0.5,
+            "adaptiveTimestep": True,
+            "stabilization": {
+                "enabled": True,
+                "iterations": 1200,
+                "updateInterval": 50,
+                "onlyDynamicEdges": False,
+                "fit": True
+            }
+        },
+        "interaction": {
+            "hover": True,
+            "navigationButtons": True,
+            "keyboard": {"enabled": True, "speed": {"x": 10, "y": 10, "zoom": 0.02}},
+            "dragNodes": True,
+            "dragView": True,
+            "zoomView": True,
+            "multiselect": True,
+            "tooltipDelay": 120,
+            "hideEdgesOnDrag": True
+        },
+        "nodes": {
+            "chosen": True,
+            "scaling": {"min": 9, "max": 42},
+            "shadow": {"enabled": True, "size": 7, "x": 2, "y": 2}
+        },
+        "edges": {
+            "smooth": {"enabled": True, "type": "dynamic", "roundness": 0.18},
+            "selectionWidth": 2,
+            "hoverWidth": 1.8
+        }
+    }))
     rank = {n: style[n]["rank"] for n in G.nodes()}
     labelled = set(sorted(G.nodes(), key=lambda n: rank.get(n, 0), reverse=True)[:cfg["label_top"]])
     for n in G.nodes():
@@ -348,6 +401,42 @@ def pyvis_html(G: nx.Graph, cfg: Dict[str, Any], style: Dict[Any, Dict[str, Any]
     with open(path, "r", encoding="utf-8") as fh:
         html = fh.read()
     os.unlink(path)
+
+    # Stop the force simulation immediately after the initial stabilization.
+    # Nodes remain draggable; dragging does not restart the global physics.
+    freeze_script = r"""
+<script>
+(function () {
+  function freezeSettledNetwork() {
+    if (typeof network === "undefined" || !network || network.__dvFreezeBound) return;
+    network.__dvFreezeBound = true;
+    network.on("stabilizationIterationsDone", function () {
+      network.setOptions({physics: {enabled: false}});
+      network.fit({animation: {duration: 450, easingFunction: "easeInOutQuad"}});
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", freezeSettledNetwork, {once: true});
+  } else {
+    freezeSettledNetwork();
+  }
+  // PyVis declares `network` in its generated body script. Retry briefly in
+  // case this injected block is evaluated before that declaration.
+  var attempts = 0;
+  var retry = setInterval(function () {
+    attempts += 1;
+    freezeSettledNetwork();
+    if ((typeof network !== "undefined" && network && network.__dvFreezeBound) || attempts >= 40) {
+      clearInterval(retry);
+    }
+  }, 100);
+})();
+</script>
+"""
+    if "</body>" in html:
+        html = html.replace("</body>", freeze_script + "\n</body>", 1)
+    else:
+        html += freeze_script
     return html
 
 

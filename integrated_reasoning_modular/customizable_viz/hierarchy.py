@@ -118,8 +118,19 @@ _HOVER = ("<b>%{customdata[4]}</b><br>Category: %{customdata[0]}<br>"
 
 
 def render(labels: List[str], parents: List[str], values: List[float],
-           categorize, title: str = "Domain hierarchy") -> None:
-    console.seed(DEFAULTS)
+           categorize, title: str = "Domain hierarchy",
+           key_prefix: str = "dh") -> None:
+    """Render a hierarchy chart with an instance-specific widget namespace.
+
+    ``key_prefix`` must differ when this renderer is used more than once on the
+    same Streamlit page (for example, ``dh`` in the Visualization tab and
+    ``med_dh`` in the MED tab). This prevents duplicate widget IDs while
+    keeping each panel's settings independent.
+    """
+    key_prefix = str(key_prefix or "dh").strip().replace(" ", "_")
+    widget_key = lambda name: f"{key_prefix}_{name}"
+    state_defaults = {widget_key(k.removeprefix("dh_")): v for k, v in DEFAULTS.items()}
+    console.seed(state_defaults)
     if not labels or len(labels) < 2:
         st.info("Not enough categories for a hierarchy chart.")
         return
@@ -127,37 +138,37 @@ def render(labels: List[str], parents: List[str], values: List[float],
         console.header("Hierarchy console · live",
                        "Labels auto-fit to sector geometry; keys resolve in the legend below.")
         a = st.columns(5)
-        view = a[0].selectbox("View", ["Sunburst", "Icicle", "Treemap", "Ranked bars"], key="dh_view")
+        view = a[0].selectbox("View", ["Sunburst", "Icicle", "Treemap", "Ranked bars"], key=widget_key("view"))
         label_mode = a[1].selectbox("Labels", ["Auto fit", "Full names", "Short", "Acronyms",
-                                               "Keys only", "None (legend only)"], key="dh_label_mode")
+                                               "Keys only", "None (legend only)"], key=widget_key("label_mode"))
         orientation = a[2].selectbox("Text orientation", ["radial", "horizontal", "tangential", "auto"],
-                                     key="dh_orientation")
-        sizing = a[3].selectbox("Sector sizing", ["Frequency", "Equal angles"], key="dh_sizing")
-        color_by = a[4].selectbox("Colour encodes", ["Category hues", "Value ramp"], key="dh_color_by")
+                                     key=widget_key("orientation"))
+        sizing = a[3].selectbox("Sector sizing", ["Frequency", "Equal angles"], key=widget_key("sizing"))
+        color_by = a[4].selectbox("Colour encodes", ["Category hues", "Value ramp"], key=widget_key("color_by"))
         b = st.columns(5)
-        surface = b[0].selectbox("Surface", ["Global"] + theme.SURFACE_NAMES, key="dh_surface")
-        palette = b[1].selectbox("Palette", ["Global"] + theme.PALETTE_NAMES, key="dh_palette")
-        seq = b[2].selectbox("Ramp colormap", theme.SEQUENTIAL, key="dh_seq",
+        surface = b[0].selectbox("Surface", ["Global"] + theme.SURFACE_NAMES, key=widget_key("surface"))
+        palette = b[1].selectbox("Palette", ["Global"] + theme.PALETTE_NAMES, key=widget_key("palette"))
+        seq = b[2].selectbox("Ramp colormap", theme.SEQUENTIAL, key=widget_key("seq"),
                              disabled=color_by != "Value ramp")
-        font = b[3].slider("Label size", 8, 26, key="dh_font")
-        min_font = b[4].slider("Minimum readable", 7, 16, key="dh_min_font")
+        font = b[3].slider("Label size", 8, 26, key=widget_key("font"))
+        min_font = b[4].slider("Minimum readable", 7, 16, key=widget_key("min_font"))
         c = st.columns(5)
-        height = c[0].slider("Height", 420, 1200, step=20, key="dh_height")
-        hole = c[1].slider("Centre hole", 0.12, 0.60, step=0.02, key="dh_hole")
-        rings = c[2].number_input("Rings shown", 1, 3, key="dh_rings")
-        rotation = c[3].slider("Rotation °", 0, 360, step=5, key="dh_rotation")
-        border = c[4].slider("Border px", 0.0, 4.0, step=0.5, key="dh_border")
+        height = c[0].slider("Height", 420, 1200, step=20, key=widget_key("height"))
+        hole = c[1].slider("Centre hole", 0.12, 0.60, step=0.02, key=widget_key("hole"))
+        rings = c[2].number_input("Rings shown", 1, 3, key=widget_key("rings"))
+        rotation = c[3].slider("Rotation °", 0, 360, step=5, key=widget_key("rotation"))
+        border = c[4].slider("Border px", 0.0, 4.0, step=0.5, key=widget_key("border"))
         d = st.columns(5)
-        opacity = d[0].slider("Leaf opacity", 0.5, 1.0, step=0.05, key="dh_opacity")
-        top = d[1].number_input("Top-N per category (0=all)", 0, 100, key="dh_top")
-        sort = d[2].selectbox("Order", ["Frequency ↓", "Name A→Z"], key="dh_sort")
-        humanize = d[3].toggle("Humanize labels", key="dh_humanize")
-        show_values = d[4].toggle("Values on leaves", key="dh_values")
+        opacity = d[0].slider("Leaf opacity", 0.5, 1.0, step=0.05, key=widget_key("opacity"))
+        top = d[1].number_input("Top-N per category (0=all)", 0, 100, key=widget_key("top"))
+        sort = d[2].selectbox("Order", ["Frequency ↓", "Name A→Z"], key=widget_key("sort"))
+        humanize = d[3].toggle("Humanize labels", key=widget_key("humanize"))
+        show_values = d[4].toggle("Values on leaves", key=widget_key("values"))
         e = st.columns([1.4, 1, 2])
-        legend_cols = e[0].slider("Legend columns", 1, 4, key="dh_legend_cols")
-        search = e[1].text_input("Search", key="dh_search", placeholder="e.g. porosity")
+        legend_cols = e[0].slider("Legend columns", 1, 4, key=widget_key("legend_cols"))
+        search = e[1].text_input("Search", key=widget_key("search"), placeholder="e.g. porosity")
         with e[2]:
-            console.action_row("dh", DEFAULTS, seed_key="dh_seed")
+            console.action_row(key_prefix, state_defaults, seed_key=widget_key("seed"))
 
     surface_name = console.resolve_surface(surface)
     pal = theme.PALETTES[console.resolve_palette(palette)]
@@ -165,7 +176,7 @@ def render(labels: List[str], parents: List[str], values: List[float],
                hole=float(hole), rings=int(rings), rotation=int(rotation), border=float(border),
                opacity=float(opacity), sizing=sizing, color_by=color_by, seq=seq, sort=sort,
                humanize=bool(humanize), values=bool(show_values), top=int(top),
-               seed=int(st.session_state.get("dh_seed", 7)))
+               seed=int(st.session_state.get(widget_key("seed"), 7)))
     nodes, max_depth = build_nodes(labels, parents, values, cfg, pal, categorize)
     if search.strip():
         q = search.strip().lower()

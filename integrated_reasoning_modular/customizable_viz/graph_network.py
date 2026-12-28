@@ -3,7 +3,7 @@
 """Visualization tab · enhanced interactive concept graph (2D / 3D / PyVis / arc / table)."""
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 
 import networkx as nx
 import pandas as pd
@@ -20,7 +20,7 @@ DEFAULTS = {
     "gn_node_min": 9.0, "gn_node_max": 34.0, "gn_size_scale": 1.0, "gn_node_border": 1.2,
     "gn_node_opacity": 0.95, "gn_edge_width": 1.2, "gn_edge_opacity": 0.45,
     "gn_edge_color_by": "Relationship type", "gn_labels": "Truncated", "gn_label_top": 28,
-    "gn_label_chars": 22, "gn_font": 13, "gn_top_label_font": 34, "gn_height": 780, "gn_legend": True,
+    "gn_label_chars": 22, "gn_font": 13, "gn_height": 780, "gn_legend": True,
     "gn_seed": 7, "gn_search": "",
 }
 TYPE_MAP = {
@@ -87,17 +87,16 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
         ecolor = e[2].selectbox("Edge colour = ", ["Relationship type", "Uniform", "Provenance"],
                                 key="gn_edge_color_by")
         labels = e[3].selectbox("Labels", ["Truncated", "Full", "Acronyms", "None"], key="gn_labels")
-        label_top = e[4].slider("Label top-N nodes", 0, 150, key="gn_label_top")
+        label_top = e[4].slider(
+            "Label top-N nodes", 0, 150, key="gn_label_top",
+            help="How many of the highest-ranked nodes carry a text label (0 = none). "
+                 "The set is computed once here and honoured by every view.")
 
-        f = st.columns([1.0, 1.15, 1.0, 2.0, 1.35])
+        f = st.columns([1.2, 1, 2, 2])
         label_chars = f[0].slider("Truncate at", 8, 48, key="gn_label_chars")
-        top_label_font = f[1].slider(
-            "Top-N label size", 14, 60, key="gn_top_label_font",
-            help="Independent font size for the highest-ranked labelled nodes. Does not change node size or position."
-        )
-        search = f[2].text_input("Highlight search", key="gn_search", placeholder="e.g. keyhole")
-        etypes = f[3].multiselect("Edge types", edge_types, key="gn_edge_types")
-        with f[4]:
+        search = f[1].text_input("Highlight search", key="gn_search", placeholder="e.g. keyhole")
+        etypes = f[2].multiselect("Edge types", edge_types, key="gn_edge_types")
+        with f[3]:
             console.action_row("gn", DEFAULTS, seed_key="gn_seed")
 
     surface_name = console.resolve_surface(surface)
@@ -120,6 +119,14 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
         return
 
     comms = ge.communities(G)
+
+    # ------------------------------------------------------------------
+    # v8.0 label pipeline — single source of truth.
+    # "Labels = None" disables labelling entirely; otherwise the top-N slider
+    # selects how many nodes (ranked by the active size metric) carry text.
+    # ------------------------------------------------------------------
+    top_n = 0 if labels == "None" else int(label_top)
+
     cfg = dict(view=view, surface=surface_name, palette=palette_name, seq=seq,
                font=int(font), height=int(height), legend=bool(legend),
                size_metric=size_metric, color_by=color_by, color_metric=color_metric,
@@ -127,18 +134,27 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
                node_border=float(nborder), node_opacity=float(nopacity),
                edge_width=float(ewidth), edge_opacity=float(eopacity),
                edge_color_by=ecolor, edge_base=pal["Unmapped / general"],
-               labels=labels, label_top=int(label_top), label_chars=int(label_chars),
-               top_label_font=int(top_label_font),
+               labels=labels, label_top=top_n, label_chars=int(label_chars),
                seed=int(st.session_state.get("gn_seed", 7)), type_map=TYPE_MAP,
                title="Concept graph · laser–microstructure interaction")
     style = ge.node_style(G, cfg, pal, categorize, comms)
+
+    # The labelled set is derived HERE once, from the same centrality ranks the
+    # node sizes use, and handed to every renderer through cfg["labelled"].
+    # Stored as a sorted list (not a set) so export metadata stays JSON-safe.
+    rank = {n: style[n]["rank"] for n in G.nodes()}
+    labelled_ids: Set[Any] = (
+        set(sorted(G.nodes(), key=lambda n: rank.get(n, 0.0), reverse=True)[:top_n])
+        if top_n > 0 else set()
+    )
+    cfg["labelled"] = sorted(labelled_ids)
 
     m = st.columns(5)
     m[0].metric("Nodes shown", G.number_of_nodes())
     m[1].metric("Edges shown", G.number_of_edges())
     m[2].metric("Communities", len(set(comms.values())))
     m[3].metric("Density", f"{nx.density(G):.3f}")
-    m[4].metric("Labelled", min(int(label_top), G.number_of_nodes()) if labels != "None" else 0)
+    m[4].metric("Labelled", len(labelled_ids))   # truth, not the raw slider
 
     nodes_df = ge.node_table(G, style, categorize, concept_abstract_map)
     edges_df = ge.edge_table(G)
@@ -148,7 +164,8 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
         rec = exportkit.register(TAB, "concept_graph_pyvis", "Concept graph · PyVis interactive",
                                  html=html, table=nodes_df,
                                  meta={"nodes": G.number_of_nodes(), "edges": G.number_of_edges(),
-                                       "layout": "force (barnesHut)", "config": cfg})
+                                       "layout": "force (barnesHut)", "labelled": len(labelled_ids),
+                                       "config": {k: v for k, v in cfg.items() if k != "labelled"}})
         st.components.v1.html(html, height=int(height) + 20, scrolling=True)
         exportkit.export_bar(rec)
     elif view == "Ranked table":
@@ -168,7 +185,8 @@ def render(nx_graph: nx.Graph, concept_abstract_map: Dict[str, List[int]],
             title = f"Concept graph · {view}"
         rec = exportkit.register(TAB, key, title, fig=fig, table=nodes_df,
                                  meta={"layout": lay, "nodes": G.number_of_nodes(),
-                                       "edges": G.number_of_edges(), "config": cfg})
+                                       "edges": G.number_of_edges(), "labelled": len(labelled_ids),
+                                       "config": {k: v for k, v in cfg.items() if k != "labelled"}})
         exportkit.show(fig)
         exportkit.export_bar(rec)
 

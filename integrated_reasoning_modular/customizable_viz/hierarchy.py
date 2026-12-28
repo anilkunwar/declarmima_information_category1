@@ -260,7 +260,10 @@ def render(labels: List[str], parents: List[str], values: List[float],
                            "Value": n["value"],
                            "Share %": round(100 * n["value"] / max(1e-9, root_value), 3),
                            "Fill": n["fill"]} for n in leaf_nodes])
-    rec = exportkit.register(TAB, "domain_hierarchy", f"{title} · {view}", fig=fig, table=table,
+    # Namespace the registry entry as well as the widgets.  The hierarchy can
+    # be rendered more than once on one Streamlit page (e.g. Visualization + MED).
+    registry_key = f"{key_prefix}_domain_hierarchy"
+    rec = exportkit.register(TAB, registry_key, f"{title} · {view}", fig=fig, table=table,
                              meta={"view": view, "decisions": {k: decisions.count(k)
                                                                for k in ("full", "short", "acronym", "key", "hidden")},
                                    "config": cfg})
@@ -270,7 +273,9 @@ def render(labels: List[str], parents: List[str], values: List[float],
     m[2].metric("Short / acronym", decisions.count("short") + decisions.count("acronym"))
     m[3].metric("Key → legend", decisions.count("key"))
     exportkit.show(fig)
-    exportkit.export_bar(rec)
+    # Export buttons need their own namespace too; export_bar's default key
+    # would otherwise collide when multiple hierarchy panels are rendered.
+    exportkit.export_bar(rec, prefix=f"dvx_{key_prefix}_{TAB}_{registry_key}")
     exportkit.legend_grid([{"key": n["key"], "name": theme.humanize(n["label"], cfg["humanize"]),
                             "meta": f"{theme.PILLAR_DISPLAY.get(n['category'], n['category'])} · {n['value']:.3g}",
                             "fill": n["fill"], "text_color": n["text_color"],

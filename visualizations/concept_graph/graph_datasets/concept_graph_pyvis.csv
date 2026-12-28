@@ -1,0 +1,89 @@
+Concept,Label,Group,Type,Degree,Centrality,Community,Frequency,Definition
+multicomponent_alloy,multicomponent alloy,material,material,82,8486.1,1,4712,"The base material undergoing laser processing, characterized by complex composition."
+high_entropy_alloy,high entropy alloy,material,material,81,7406.0,2,3415,Alloys with multiple principal elements exhibiting unique thermophysical properties.
+phase_transformation,phase transformation,phenomenon,phenomenon,82,7192.5,1,3196,Change in material phase driven by thermal history.
+laser_beam_profile,laser beam profile,parameter,parameter,74,4525.5,1,2042,"Spatial distribution of laser energy (e.g., Gaussian, Flat-Top, Ring, Bessel)."
+melt_pool,melt pool,material,material,68,3252.2,1,1018,The localized region of molten material created by laser irradiation.
+morphology,morphology,microstructure,microstructure,64,2701.3,3,1160,"Visible in Figure 2, panel 1C. MORPHOLOGY; near powder particle glyphs Value kind: printed."
+melt_pool_geometry,melt pool geometry,parameter,parameter,69,2287.155,1,702,Dimensional characteristics of the molten zone.
+laser_power,laser power,parameter,parameter,61,2040.5,2,829,"Visible in Figure 1, panel 1B. P_L = 380 W; red text at beam impact Value kind: printed."
+precipitate_distribution,precipitate distribution,microstructure,microstructure,59,2028.6,3,978,"Spatial arrangement, size distribution, and volume fraction of secondary phases within the matrix."
+heat_mass_transfer,heat mass transfer,process,process,63,1863.4,3,795,Coupled transport of thermal energy and chemical species during laser processing.
+powder_packing_density,powder packing density,parameter,parameter,60,1754.2,1,688,Geometric arrangement and density of powder particles prior to melting.
+grain_growth,grain growth,phenomenon,phenomenon,58,1547.0,3,689,Temporal change in grain size and morphology during solidification and post-solidification heat treatment.
+microstructure_evolution,microstructure evolution,phenomenon,phenomenon,57,1459.085,2,563,"Temporal change in the size, shape, and distribution of phases and grains."
+marangoni_convection,marangoni convection,process,process,55,1087.8,2,291,Fluid motion in the melt pool driven by surface tension gradients.
+porosity_formation,porosity formation,phenomenon,phenomenon,54,984.2,2,370,Creation of gas or keyhole pores within the solidified microstructure.
+texture_development,texture development,phenomenon,phenomenon,53,886.2,3,360,Evolution of non-random crystallographic orientations driven by thermal gradients and solidification velocity.
+recrystallization,recrystallization,phenomenon,phenomenon,42,676.2,3,287,Formation of strain-free grains replacing deformed microstructure during or after laser processing.
+keyhole_mode,keyhole mode,phenomenon,phenomenon,50,669.9,2,199,"High-energy-density regime where metal vaporizes, forming a deep vapor-filled cavity that drives keyhole porosity."
+phase_field_method,phase field method,method,method,44,585.9,2,197,Computational method using order parameters to simulate microstructure evolution.
+multiphysics_coupling,multiphysics coupling,method,method,46,555.8,2,165,"Simultaneous solution of heat transfer, fluid flow, and phase-field equations."
+synchrotron,synchrotron,method,method,41,384.3,1,162,"Visible in Figure 2, panel 4A. Synchrotron; label in characterization ring Value kind: printed."
+thermal_gradient_axis,thermal gradient axis,parameter,parameter,33,331.1,2,110,"Visible in Figure 2, panel 2A. ∇T (K/m); vertical axis of solidification map Value kind: printed."
+beam_profile_configuration,beam profile configuration,microstructure,microstructure,40,329.0,2,115,Specific geometric configuration of the laser beam affecting thermal gradients.
+dendritic_growth,dendritic growth,phenomenon,phenomenon,37,319.2,2,110,Directional solidification pattern governed by constitutional supercooling and the G/R ratio.
+absorptivity,absorptivity,property,property,39,282.8,2,115,Fraction of incident laser energy absorbed by the material surface.
+residual_stress,residual stress,property,property,40,281.4,2,123,Internal stresses locked into the material due to rapid heating and cooling cycles.
+intermetallic_compounds_multicomponent,intermetallic compounds multicomponent,material,material,33,250.6,3,105,Ordered multi-element compounds that form in multicomponent alloys; often brittle but strengthening.
+alloy_design,alloy design,method,method,36,237.3,2,97,Systematic selection of elemental compositions to achieve target thermophysical and mechanical properties.
+model_validation,model validation,method,method,37,210.0,2,71,Systematic comparison of computational predictions against experimental measurements to assess model fidelity.
+solid_solution_strengthening,solid solution strengthening,property,property,29,199.5,3,91,Strengthening mechanism arising from solute atoms distorting the host lattice and impeding dislocation motion.
+growth_velocity_and_thermal_gradient,growth velocity and thermal gradient,parameter,parameter,30,153.3,3,62,"Visible in Figure 2, panel 2A. V_growth (m/s) ; ∇T (K/m); axis labels of phase-region map Value kind: printed."
+spatter_formation,spatter formation,phenomenon,phenomenon,33,150.76,2,46,"Ejection of molten material from the melt pool, leading to material loss and defects."
+temperature_field,temperature field,parameter,parameter,30,137.9,2,42,Spatial-temporal variation of temperature induced by the laser heat source.
+powder_bed,powder bed,material,material,26,123.2,3,31,Discrete alloy particles used in Selective Laser Melting (SLM).
+microsegregation,microsegregation,microstructure,microstructure,25,122.5,3,40,"Visible in Figure 2, panel 2B. MICROSEGREGATION; near segregation inset Value kind: printed."
+interfacial_energy,interfacial energy,property,property,28,105.0,3,43,Energy associated with interfaces between different phases or grains.
+gibbs_free_energy,gibbs free energy,property,property,25,94.5,3,30,"Thermodynamic driving force for phase transformations, represented as high-dimensional tensor data."
+grains_and_interface,grains and interface,microstructure,microstructure,31,83.3,2,28,"Visible in Figure 2, panel not_found. Grains & Interface; green ellipse node Value kind: printed."
+calphad_and_temperature_dependence,calphad and temperature dependence,method,method,28,82.6,3,33,"Visible in Figure 2, panel 1B. CALPHAD & T-dependence; text beside database icon Value kind: printed."
+defect_suppression,defect suppression,process,process,26,73.5,2,25,"Mechanisms or process optimizations that reduce spatter, porosity, and cracking."
+physics_informed_machine_learning,physics informed machine learning,method,method,23,65.8,1,22,"Visible in Figure 2, panel 1D. PIML; text above physics/data/tuned-params diagram Value kind: printed."
+element_partitioning,element partitioning,phenomenon,phenomenon,22,59.5,3,14,Non-uniform distribution of solute elements between solid and liquid phases during solidification.
+surface_roughness,surface roughness,property,property,23,57.895,1,22,"Arithmetic average roughness of as-built AM surfaces, directly linked to spatter and partially-melted powder."
+robustness_optimization,robustness optimization,method,method,20,55.3,2,21,Optimization strategy that explicitly accounts for variability to find parameter settings insensitive to noise.
+material_and_powder_inputs,material and powder inputs,material,material,22,44.8,1,17,"Visible in Figure 2, panel not_found. Material & Powder Inputs; red ellipse node Value kind: printed."
+physics_informed_digital_twins,physics informed digital twins,method,method,24,44.8,2,12,Integrated data-driven and physics-driven models that quantitatively capture laser-microstructure dynamics.
+process_stability,process stability,parameter,parameter,20,43.4,3,14,"Range of laser parameters (power, speed, hatch) that consistently produce defect-free deposits."
+balling_instability,balling instability,phenomenon,phenomenon,25,42.955,2,10,Breakup of the melt track into discrete spheres due to surface-tension-driven Rayleigh-Plateau instability.
+solidification_structure,solidification structure,microstructure,microstructure,19,39.9,1,11,Primary microstructural features established during rapid laser-induced melting and resolidification.
+ray_tracing,ray tracing,method,method,20,39.2,2,9,"Visible in Figure 1, panel 4A. Ray-tracing; black title above optical ray diagram with spectrum inset Value kind: printed."
+xrd,xrd,method,method,19,38.5,3,17,"Visible in Figure 2, panel 4A. XRD; label in characterization ring Value kind: printed."
+solid_substrate,solid substrate,material,material,14,30.8,1,13,The initial solid state of the material before laser heating.
+tem,tem,method,method,11,23.1,3,13,"Visible in Figure 2, panel 4A. TEM; label in characterization ring Value kind: printed."
+ebsd,ebsd,method,method,15,21.7,1,11,"Visible in Figure 2, panel 4A. EBSD; label in characterization ring Value kind: printed."
+cet_band_label,cet band label,parameter,parameter,18,21.7,3,5,"Visible in Figure 2, panel 2A. Δx_CET band; near solidification map Value kind: printed."
+lack_of_fusion_porosity,lack of fusion porosity,phenomenon,phenomenon,18,20.75,1,5,Irregularly-shaped pores from incomplete melting between adjacent tracks or layers.
+orientation_angles,orientation angles,method,method,15,18.9,3,10,"Visible in Figure 2, panel 4A. Φ1, Φ2; red text near wheel center Value kind: printed."
+stage_oval_grains_interface,stage oval grains interface,general,general,10,16.8,1,6,"Visible in Figure 2, panel not_found. Grains & Interface; green oval, stage (3) Value kind: printed."
+melt_pool_depression,melt pool depression,phenomenon,phenomenon,16,16.37,2,4,Downward deflection of the melt pool free surface by recoil pressure; precursor to keyhole porosity.
+process_parameter_uncertainty,process parameter uncertainty,parameter,parameter,16,14.305,2,5,"Uncertainty in laser power, scan speed, hatch spacing, and layer thickness that propagates to melt pool and defect outcomes."
+von_mises_stress_field,von mises stress field,method,method,11,13.3,1,4,"Visible in Figure 2, panel 3B. von Mises Stress (GPa); colorbar title with ticks 0.0-1.2 Value kind: printed."
+roughness_and_oxidation,roughness and oxidation,general,general,14,13.3,1,5,"Visible in Figure 2, panel 1D. Roughness ; Oxidation; labels beside particle/cavity insets Value kind: printed."
+c_dependence_of_property,c dependence of property,method,method,11,11.9,1,5,"Visible in Figure 2, panel 1A. c-dependence of property; top-left text above property curves Value kind: printed."
+data,data,general,general,10,11.2,1,5,Relationship endpoint visible in Figure 2: arrow from Data box into central lattice
+error_propagation,error propagation,method,method,11,11.2,1,4,Tracking how measurement and model uncertainties propagate through the physics chain to final predictions.
+phase_field_order_parameter,phase field order parameter,parameter,parameter,8,10.785,2,6,Continuous variable distinguishing different phases or grains in phase-field modeling.
+thermodynamic_database,thermodynamic database,method,method,9,9.8,1,6,"Visible in Figure 2, panel 1B. TDB; cylinder/database icon Value kind: printed."
+time_and_length_scale_hierarchy,time and length scale hierarchy,general,general,9,9.1,3,4,"Visible in Figure 2, panel 4B. Time Scale ; Macro ; Micro ; Meso ; Nano ; Atomic ; Length Scale; axis labels and category boxes Value kind: printed."
+composition_optimization,composition optimization,parameter,parameter,9,9.1,3,3,Iterative adjustment of elemental fractions to balance competing properties (strength vs ductility vs corrosion).
+virtual_and_physical_calibration,virtual and physical calibration,method,method,8,9.1,1,3,"Visible in Figure 2, panel not_found. Virtual & Physical Calibration; yellow ellipse node Value kind: printed."
+non_uniform_packing_density,non uniform packing density,microstructure,microstructure,8,8.4,1,4,"Visible in Figure 2, panel 1C. Non-uniform packing density; top center title above particle packing Value kind: printed."
+depth_to_width_ratio_regimes,depth to width ratio regimes,general,general,8,7.7,1,4,"Visible in Figure 1, panel 3A. D/W  < 0.5  0.5-1.0  > 1.0; red D/W title with three melt-pool blocks and blue thresholds Value kind: printed."
+statistical_confidence,statistical confidence,property,property,10,7.7,1,2,Probabilistic measure of reliability for predicted quantities given finite data and model assumptions.
+stage_oval_material_powder_inputs,stage oval material powder inputs,general,general,6,6.3,1,2,"Visible in Figure 2, panel not_found. Material & Powder Inputs; red oval, stage (1) Value kind: printed."
+recoil_pressure,recoil pressure,property,property,8,6.125,2,2,"Pressure exerted on the melt pool surface by metal evaporation, the primary driver of keyhole instability and spatter."
+conduction_mode,conduction mode,phenomenon,phenomenon,7,5.825,1,2,"Low-energy-density regime where heat transfer is dominated by conduction, producing wide shallow melt pools."
+spot_size_parameter,spot size parameter,parameter,parameter,6,4.9,2,2,"Visible in Figure 1, panel 1B. I₁ = 30 µm; purple text near beam spot Value kind: printed."
+beam_focusing_optics,beam focusing optics,parameter,parameter,7,4.9,1,1,"Visible in Figure 1, panel 1D. not_found; two lens-focusing diagrams with converging/diverging beams Value kind: schematic."
+robust_parameter_design,robust parameter design,method,method,6,4.455,2,2,Selection of process parameters that minimize sensitivity of quality metrics to noise factors.
+interaction_regime,interaction regime,general,general,6,4.2,2,1,Relationship endpoint visible in Figure 1: thick black arrow from magenta node to light-blue node
+beer_lambert_law,beer lambert law,phenomenon,phenomenon,5,3.5,1,1,"Visible in Figure 1, panel 2A. Beer-Lambert Law; black label with green beam path Value kind: printed."
+property_dependence_on_composition,property dependence on composition,method,method,5,3.5,1,1,"Visible in Figure 2, panel 1A. c-dependence of property; text above multi-curve variance plot Value kind: printed."
+laser_based_uncertainties_central_hub,laser based uncertainties central hub,property,property,5,3.5,1,1,"Visible in Figure 1, panel not_found. Laser-based Uncertainties; red title text at center Value kind: printed."
+growth_velocity_axis,growth velocity axis,parameter,parameter,3,2.1,1,1,"Visible in Figure 2, panel 2A. V_growth (m/s); horizontal axis of solidification map Value kind: printed."
+compositional_difference,compositional difference,material,material,3,2.1,1,1,"Visible in Figure 2, panel 1B. Δx_i; top text near lattice and bar chart Value kind: printed."
+length_scale_axis,length scale axis,general,general,2,1.4,3,1,"Visible in Figure 2, panel 4B. Time Scale  Length Scale; axis labels of multiscale diagram Value kind: printed."
+physics_data_tuned_parameters,physics data tuned parameters,method,method,2,1.4,3,1,"Visible in Figure 2, panel 1D. Physics ; Data ; Tuned Params ; R phy:; boxes feeding central lattice Value kind: printed."
+polynomial_chaos_expansion,polynomial chaos expansion,method,method,2,0.955,2,1,Spectral method for propagating input uncertainty through the phase-field model to output distributions.

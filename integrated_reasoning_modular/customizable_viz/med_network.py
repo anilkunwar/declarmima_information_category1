@@ -13,6 +13,34 @@ import streamlit as st
 
 from . import console, exportkit, graph_engine as ge, theme
 
+# Plotly Scatter3d supports only this restricted marker-symbol set.
+VALID_3D_SYMBOLS = {
+    "circle", "circle-open", "cross", "diamond",
+    "diamond-open", "square", "square-open", "x",
+}
+
+SYMBOL_2D_TO_3D = {
+    "triangle-up": "diamond", "triangle-down": "diamond",
+    "triangle-left": "diamond", "triangle-right": "diamond",
+    "triangle-ne": "diamond", "triangle-nw": "diamond",
+    "triangle-se": "diamond", "triangle-sw": "diamond",
+    "star": "cross", "hexagram": "cross",
+    "star-triangle-up": "cross", "star-triangle-down": "cross",
+    "star-square": "cross", "star-diamond": "cross",
+    "diamond-tall": "diamond", "diamond-wide": "diamond",
+    "hourglass": "x", "bowtie": "x", "cross-thin": "cross",
+}
+
+
+def _safe_3d_symbol(sym: str) -> str:
+    """Convert unsupported 2D Plotly symbols to valid Scatter3d symbols."""
+    if not isinstance(sym, str):
+        return "circle"
+    if sym in VALID_3D_SYMBOLS:
+        return sym
+    return SYMBOL_2D_TO_3D.get(sym, "circle")
+
+
 TAB = "med"
 DEFAULTS = {
     "mn_surface": "Global", "mn_font": 13, "mn_height": 700, "mn_layout": "Community ring",
@@ -137,8 +165,12 @@ def render(concepts: List[Dict[str, Any]], relationships: List[Dict[str, Any]],
         hover = [f"<b>{theme.humanize(str(n))}</b><br>{cls}<br>"
                  f"Confidence {G.nodes[n].get('confidence', 0.5):.2f}<br>"
                  f"<i>{str(G.nodes[n].get('definition', ''))[:150]}</i><extra></extra>" for n in nodes]
+        raw_symbol = ("circle" if kind == "text"
+                      else "diamond" if kind == "both" else "triangle-up")
+        # Keep the richer triangle marker in 2D; sanitize only for Scatter3d.
+        marker_symbol = _safe_3d_symbol(raw_symbol) if dim == 3 else raw_symbol
         marker = dict(size=sizes, color=fill, line=dict(width=1.4, color=s["bg"]),
-                      symbol="circle" if kind == "text" else "diamond" if kind == "both" else "triangle-up")
+                      symbol=marker_symbol)
         common = dict(mode="markers", name=f"{theme.CLASS_GLYPH[cls]} {cls}",
                       marker=marker, hovertemplate=hover)
         fig.add_trace(go.Scatter3d(x=[pos[n][0] for n in nodes], y=[pos[n][1] for n in nodes],

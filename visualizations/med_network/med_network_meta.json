@@ -1,0 +1,23 @@
+{
+  "title": "MED \u00b7 provenance network",
+  "tab": "med",
+  "meta": {
+    "nodes": 45,
+    "edges": 84,
+    "config": {
+      "surface": "Paper",
+      "font": 11,
+      "height": 600,
+      "layout": "Circular",
+      "dim": "2D",
+      "arrows": true,
+      "label_top": 0,
+      "edge_opacity": 0.2,
+      "node_scale": 0.8,
+      "min_conf": 0.0,
+      "image_width": 4.0,
+      "text_width": 4.0,
+      "seed": 7
+    }
+  }
+}

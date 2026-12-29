@@ -428,7 +428,7 @@ with st.sidebar:
         # -- Font Controls --
         st.markdown('<div class="section-title">🔤 Font Controls</div>', unsafe_allow_html=True)
         comp_ylabel_font = st.slider("Y-label size", 6, 40, 16, key="cylf")
-        comp_ytick_font = st.slider("Y-tick size", 5, 32, 12, key="cytf")
+        comp_ytick_font = st.slider("Y-tick label font size", 5, 32, 12, key="cytf")
         comp_ytick_label = st.slider("Y-tick label size", 5, 32, 12, key="cytl")
         comp_xlabel_font = st.slider("X-label size", 6, 40, 16, key="cxlf")
         comp_xtick_font = st.slider("X-tick number size", 5, 32, 11, key="cxtf")

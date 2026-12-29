@@ -2,6 +2,8 @@
 Publication-Quality Streamlit App: Cross-Model Physical Quantity Extraction
 Enhanced with full editability, dynamic fitting, and publication-grade defaults
 Includes Model A (Falcon 10B) with 10,000-character context distinction
+NEW: Full x-tick mark customization (length, width, direction, label padding),
+     mirrored y-tick controls, and radar tick geometry for consistent styling.
 """
 
 import streamlit as st
@@ -239,7 +241,7 @@ with st.sidebar:
     download_dpi = st.slider("Figure DPI", min_value=150, max_value=600, value=300, step=50)
 
 # ============================================================
-# SIDEBAR -- LEGEND LABEL EDITORS (NEW)
+# SIDEBAR -- LEGEND LABEL EDITORS
 # ============================================================
 with st.sidebar:
     with st.expander("🏷️ Legend Label Editor", expanded=False):
@@ -273,7 +275,7 @@ with st.sidebar:
         # -- X-Axis Label Renaming --
         st.markdown("<div class=\"section-title\">🏷️ X-Axis Label Renaming</div>", unsafe_allow_html=True)
         enable_rename = st.checkbox("Enable custom term labels", value=False, key="enbl_rn")
-        rename_map = st.text_area("Term → Label map (one per line)", 
+        rename_map = st.text_area("Term → Label map (one per line)",
                                   "laser_power → Laser Power\ncurrent_density → Current Density\nlewis_number → Lewis Number",
                                   height=120, key="rn_map",
                                   help="Format: original_term → Display Label")
@@ -293,7 +295,7 @@ with st.sidebar:
         show_bar_labels = st.checkbox("Show value labels on bars", value=True, key="bar_lbl")
         bar_label_size = st.slider("Label font size", 5, 28, 9, key="bar_lbl_sz")
 
-        # -- Font Controls (DOUBLED ranges) --
+        # -- Font Controls --
         st.markdown('<div class="section-title">🔤 Font Controls</div>', unsafe_allow_html=True)
         xlabel_font = st.slider("X-axis label size", 6, 40, 16, key="xlf")
         ylabel_font = st.slider("Y-axis label size", 6, 40, 16, key="ylf")
@@ -319,6 +321,24 @@ with st.sidebar:
         st.markdown('<div class="section-title">📏 Ticks & Grid</div>', unsafe_allow_html=True)
         show_yticks = st.checkbox("Show Y-axis ticks", value=True, key="syt")
         show_xticks = st.checkbox("Show X-axis ticks", value=True, key="sxt")
+
+        # NEW: X-tick mark geometry (width & length customization)
+        st.markdown("**✏️ X-Tick Mark Geometry**")
+        xtick_length = st.slider("X-tick mark length (pt)", 0.0, 20.0, 4.0, 0.5, key="xtick_len",
+                                 help="Length of the x-axis tick marks in points. Set 0 to hide marks but keep labels.")
+        xtick_width = st.slider("X-tick mark width (pt)", 0.0, 5.0, 1.0, 0.1, key="xtick_wid",
+                                help="Line thickness of the x-axis tick marks in points.")
+        xtick_direction = st.selectbox("X-tick direction", ["out", "in", "inout"], index=0, key="xtick_dir",
+                                       help="'out': away from axes; 'in': into the plot; 'inout': both.")
+        xtick_pad = st.slider("X-tick label padding (pt)", 0, 30, 4, key="xtick_pad",
+                              help="Distance between the tick marks and the tick labels.")
+
+        # NEW: matching Y-tick mark geometry for consistent publication styling
+        st.markdown("**✏️ Y-Tick Mark Geometry**")
+        ytick_length = st.slider("Y-tick mark length (pt)", 0.0, 20.0, 4.0, 0.5, key="ytick_len")
+        ytick_width = st.slider("Y-tick mark width (pt)", 0.0, 5.0, 1.0, 0.1, key="ytick_wid")
+        ytick_direction = st.selectbox("Y-tick direction", ["out", "in", "inout"], index=0, key="ytick_dir")
+
         show_grid = st.checkbox("Show grid", value=True, key="sg")
         grid_alpha = st.slider("Grid opacity", 0.0, 1.0, 0.25, 0.05, key="ga")
         grid_style = st.selectbox("Grid style", ["--", "-", ":", "-."], index=0, key="gs")
@@ -326,7 +346,7 @@ with st.sidebar:
         # -- Legend Controls --
         st.markdown('<div class="section-title">📋 Legend</div>', unsafe_allow_html=True)
         show_legend = st.checkbox("Show legend", value=True, key="sleg")
-        legend_pos = st.selectbox("Legend position", 
+        legend_pos = st.selectbox("Legend position",
             ["upper right", "upper left", "lower right", "lower left", "best", "center", "outside right"], index=0, key="lp")
         legend_frame = st.checkbox("Legend frame", value=True, key="legfr")
         legend_alpha = st.slider("Legend opacity", 0.0, 1.0, 0.95, 0.05, key="lega")
@@ -401,8 +421,11 @@ with st.sidebar:
         radar_fill_alpha = st.slider("Fill alpha", 0.0, 0.6, 0.12, 0.01, key="rfa")
         radar_grid_alpha = st.slider("Grid alpha", 0.0, 1.0, 0.25, 0.05, key="rga")
         radar_legend_bbox = st.slider("Legend X offset", 1.0, 2.5, 1.35, 0.05, key="rlbx")
+        # NEW: radar tick mark geometry
+        radar_tick_length = st.slider("Radar tick length (pt)", 0.0, 15.0, 4.0, 0.5, key="r_tick_len")
+        radar_tick_width = st.slider("Radar tick width (pt)", 0.0, 4.0, 0.8, 0.1, key="r_tick_wid")
 
-        # -- Font Controls (DOUBLED ranges) --
+        # -- Font Controls --
         st.markdown('<div class="section-title">🔤 Font Controls</div>', unsafe_allow_html=True)
         comp_ylabel_font = st.slider("Y-label size", 6, 40, 16, key="cylf")
         comp_ytick_font = st.slider("Y-tick size", 5, 32, 12, key="cytf")
@@ -412,10 +435,19 @@ with st.sidebar:
         comp_title_font = st.slider("Title size", 8, 48, 18, key="ctf")
         comp_legend_font = st.slider("Legend size", 5, 32, 11, key="clegf")
 
+        # -- NEW: Tick Mark Geometry (width & length customization) --
+        st.markdown('<div class="section-title">📏 Tick Marks</div>', unsafe_allow_html=True)
+        comp_xtick_length = st.slider("X-tick mark length (pt)", 0.0, 20.0, 4.0, 0.5, key="c_xtick_len")
+        comp_xtick_width = st.slider("X-tick mark width (pt)", 0.0, 5.0, 1.0, 0.1, key="c_xtick_wid")
+        comp_xtick_direction = st.selectbox("X-tick direction", ["out", "in", "inout"], index=0, key="c_xtick_dir")
+        comp_ytick_length = st.slider("Y-tick mark length (pt)", 0.0, 20.0, 4.0, 0.5, key="c_ytick_len")
+        comp_ytick_width = st.slider("Y-tick mark width (pt)", 0.0, 5.0, 1.0, 0.1, key="c_ytick_wid")
+        comp_ytick_direction = st.selectbox("Y-tick direction", ["out", "in", "inout"], index=0, key="c_ytick_dir")
+
         # -- Legend Controls --
         st.markdown('<div class="section-title">📋 Legend</div>', unsafe_allow_html=True)
         comp_show_legend = st.checkbox("Show legend", value=True, key="csleg")
-        comp_legend_pos = st.selectbox("Legend position", 
+        comp_legend_pos = st.selectbox("Legend position",
             ["lower right", "upper right", "upper left", "lower left", "best", "center"], index=0, key="clp")
         comp_legend_ncol = st.slider("Legend columns", 1, 4, 1, key="clnc")
 
@@ -476,6 +508,9 @@ if "reference" in available:
 
 main_models = [m for m in models_data.keys() if m != "Reference"]
 
+# Global model color map (shared by Figure B and the UpSet matrix)
+model_color_map = {meta["name"]: meta["color"] for meta in MODEL_META.values()}
+
 # Build exclusion set from controls
 excluded_terms = set()
 if exclude_unknown:
@@ -491,10 +526,10 @@ if "modelA" in available:
     st.markdown("""
     <div class="model-a-notice">
         <strong>⚠️ Context Limit Distinction — Model A (Falcon 10B)</strong><br>
-        The performance results reported for <strong>Model A (Falcon 10B)</strong> were obtained with a 
-        <strong>10,000-character context limit</strong>, while <strong>Models B, C, and D</strong> were evaluated with the extended 
-        <strong>50,000-character</strong> setting. This distinction is important when comparing extraction completeness: longer contexts 
-        provide more surrounding evidence for numerical values, whereas shorter contexts force stricter summarization and may favor 
+        The performance results reported for <strong>Model A (Falcon 10B)</strong> were obtained with a
+        <strong>10,000-character context limit</strong>, while <strong>Models B, C, and D</strong> were evaluated with the extended
+        <strong>50,000-character</strong> setting. This distinction is important when comparing extraction completeness: longer contexts
+        provide more surrounding evidence for numerical values, whereas shorter contexts force stricter summarization and may favor
         <em>precision over recall</em>. Model A's lower term counts should be interpreted in light of this reduced input window.
     </div>
     """, unsafe_allow_html=True)
@@ -576,12 +611,23 @@ if show_figB and len(main_models) >= 2:
         values_b = {m: [] for m in main_models}
         label_cats = []
 
-        # Parse custom label map
+        # Parse custom label maps: line-based rename map + JSON editor (JSON wins)
         custom_label_map = {}
+        if enable_rename and rename_map.strip():
+            for line in rename_map.splitlines():
+                if "→" in line:
+                    k, v = line.split("→", 1)
+                elif "->" in line:
+                    k, v = line.split("->", 1)
+                else:
+                    continue
+                k, v = k.strip().lower(), v.strip()
+                if k and v:
+                    custom_label_map[k] = v
         if use_custom_labels and label_editor_json.strip():
             try:
-                custom_label_map = json.loads(label_editor_json)
-            except:
+                custom_label_map.update(json.loads(label_editor_json))
+            except Exception:
                 st.warning("Invalid JSON in custom label map. Using defaults.")
 
         for cat, term, vals, _ in term_info:
@@ -616,18 +662,17 @@ if show_figB and len(main_models) >= 2:
             for i in range(1, len(label_cats)):
                 if label_cats[i] != current_cat:
                     bg_color = CATEGORY_COLORS.get(current_cat, "white")
-                    ax_b.axvspan(start_idx - 0.5, i - 0.5, 
-                                facecolor=bg_color, 
+                    ax_b.axvspan(start_idx - 0.5, i - 0.5,
+                                facecolor=bg_color,
                                 alpha=cat_bg_alpha, zorder=0)
                     start_idx = i
                     current_cat = label_cats[i]
             bg_color = CATEGORY_COLORS.get(current_cat, "white")
-            ax_b.axvspan(start_idx - 0.5, len(labels) - 0.5, 
-                        facecolor=bg_color, 
+            ax_b.axvspan(start_idx - 0.5, len(labels) - 0.5,
+                        facecolor=bg_color,
                         alpha=cat_bg_alpha, zorder=0)
 
-        # Get colors: either model colors or colormap
-        model_color_map = {meta["name"]: meta["color"] for meta in MODEL_META.values()}
+        # Get colors: either model colors (global map) or colormap
         if use_cmap and n_models > 1:
             cmap_obj = plt.get_cmap(COLORMAP_LIBRARY[cmap_choice])
             cmap_colors = [cmap_obj(i / (n_models - 1)) for i in range(n_models)]
@@ -646,9 +691,9 @@ if show_figB and len(main_models) >= 2:
             if show_bar_labels:
                 for bar, val in zip(bars, values_b[m]):
                     if val > 0:
-                        ax_b.text(bar.get_x() + bar.get_width()/2, 
+                        ax_b.text(bar.get_x() + bar.get_width()/2,
                                  bar.get_height() + max(1, max(values_b[m])*0.03),
-                                 f"{int(val)}", ha="center", va="bottom", 
+                                 f"{int(val)}", ha="center", va="bottom",
                                  fontsize=bar_label_size, fontweight="bold")
 
         # Category labels on top with layout options
@@ -672,8 +717,8 @@ if show_figB and len(main_models) >= 2:
                     else:  # Vertical
                         cat_display = "\n".join(list(current_cat.replace(" / ", "")))
 
-                    ax_b.text(mid, y_pos_cat, cat_display, ha="center", va="top", 
-                             fontsize=cat_label_font, fontweight=cat_label_weight, 
+                    ax_b.text(mid, y_pos_cat, cat_display, ha="center", va="top",
+                             fontsize=cat_label_font, fontweight=cat_label_weight,
                              style=cat_label_fontstyle, color=text_color,
                              rotation=cat_label_rotation)
                     start_idx = i
@@ -690,8 +735,8 @@ if show_figB and len(main_models) >= 2:
             else:  # Vertical
                 cat_display = "\n".join(list(current_cat.replace(" / ", "")))
 
-            ax_b.text(mid, y_pos_cat, cat_display, ha="center", va="top", 
-                     fontsize=cat_label_font, fontweight=cat_label_weight, 
+            ax_b.text(mid, y_pos_cat, cat_display, ha="center", va="top",
+                     fontsize=cat_label_font, fontweight=cat_label_weight,
                      style=cat_label_fontstyle, color=text_color,
                      rotation=cat_label_rotation)
 
@@ -705,20 +750,20 @@ if show_figB and len(main_models) >= 2:
         # Legend with dynamic fitting
         if show_legend:
             if legend_pos == "outside right":
-                legend = ax_b.legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), 
-                                    fontsize=legend_font, framealpha=legend_alpha, 
+                legend = ax_b.legend(loc="upper left", bbox_to_anchor=(1.02, 1.0),
+                                    fontsize=legend_font, framealpha=legend_alpha,
                                     edgecolor="black" if legend_frame else "none",
                                     fancybox=legend_frame,
                                     borderpad=legend_box)
             else:
-                legend = ax_b.legend(loc=legend_pos, fontsize=legend_font, 
-                                    framealpha=legend_alpha, 
+                legend = ax_b.legend(loc=legend_pos, fontsize=legend_font,
+                                    framealpha=legend_alpha,
                                     edgecolor="black" if legend_frame else "none",
                                     fancybox=legend_frame,
                                     borderpad=legend_box)
 
         # Spines with adjustable linewidth
-        for spine_name, show_sp in [("top", show_top), ("right", show_right), 
+        for spine_name, show_sp in [("top", show_top), ("right", show_right),
                                     ("bottom", show_bottom), ("left", show_left)]:
             ax_b.spines[spine_name].set_visible(show_sp)
             if show_sp:
@@ -727,10 +772,16 @@ if show_figB and len(main_models) >= 2:
         if show_grid:
             ax_b.grid(axis="y", alpha=grid_alpha, linestyle=grid_style)
 
-        ax_b.tick_params(axis="x", which="both", bottom=show_bottom, top=show_top, 
-                        labelbottom=show_xticks)
-        ax_b.tick_params(axis="y", which="both", left=show_left, right=show_right, 
-                        labelleft=show_yticks)
+        # NEW: tick visibility + full tick-mark geometry (length / width / direction / pad)
+        # Tick marks now follow the "Show ticks" toggles (decoupled from spine visibility).
+        ax_b.tick_params(axis="x", which="both",
+                         bottom=show_xticks, top=False, labelbottom=show_xticks,
+                         length=xtick_length, width=xtick_width,
+                         direction=xtick_direction, pad=xtick_pad)
+        ax_b.tick_params(axis="y", which="both",
+                         left=show_yticks, right=False, labelleft=show_yticks,
+                         length=ytick_length, width=ytick_width,
+                         direction=ytick_direction)
 
         if tight_layout:
             plt.tight_layout()
@@ -738,7 +789,7 @@ if show_figB and len(main_models) >= 2:
 
         buf = BytesIO()
         fig_b.savefig(buf, format="png", dpi=download_dpi, bbox_inches="tight", facecolor="white")
-        st.download_button("⬇️ Download Figure B (PNG)", buf.getvalue(), 
+        st.download_button("⬇️ Download Figure B (PNG)", buf.getvalue(),
                           "fig_B_consensus_terms.png", "image/png")
         plt.close(fig_b)
 
@@ -803,11 +854,11 @@ if show_figC and len(main_models) >= 2:
     univ_vals = [universal[m] for m in main_models]
     totals = [s + p + u for s, p, u in zip(solo_vals, pair_vals, univ_vals)]
 
-    ax1.barh(y_pos, solo_vals, height=barC_height, color=cat_colors_c[0], 
+    ax1.barh(y_pos, solo_vals, height=barC_height, color=cat_colors_c[0],
             label=cat_labels_c[0], edgecolor="black", linewidth=barC_edge, zorder=3)
     ax1.barh(y_pos, pair_vals, height=barC_height, left=solo_vals, color=cat_colors_c[1],
             label=cat_labels_c[1], edgecolor="black", linewidth=barC_edge, zorder=3)
-    ax1.barh(y_pos, univ_vals, height=barC_height, 
+    ax1.barh(y_pos, univ_vals, height=barC_height,
             left=[s+p for s,p in zip(solo_vals, pair_vals)], color=cat_colors_c[2],
             label=cat_labels_c[2], edgecolor="black", linewidth=barC_edge, zorder=3)
 
@@ -816,34 +867,34 @@ if show_figC and len(main_models) >= 2:
         if solo_vals[i] > 0 and show_pct_labels:
             pct = 100 * solo_vals[i] / total
             txt_color = get_contrast_text_color(solo_color)
-            ax1.text(solo_vals[i]/2, i, f"{solo_vals[i]}\n({pct:.0f}%)", 
-                    ha="center", va="center", fontsize=pct_font_size, 
+            ax1.text(solo_vals[i]/2, i, f"{solo_vals[i]}\n({pct:.0f}%)",
+                    ha="center", va="center", fontsize=pct_font_size,
                     color=txt_color, fontweight="bold")
         if pair_vals[i] > 0 and show_pct_labels:
             pct = 100 * pair_vals[i] / total
             txt_color = get_contrast_text_color(pair_color)
-            ax1.text(solo_vals[i] + pair_vals[i]/2, i, f"{pair_vals[i]}\n({pct:.0f}%)", 
-                    ha="center", va="center", fontsize=pct_font_size, 
+            ax1.text(solo_vals[i] + pair_vals[i]/2, i, f"{pair_vals[i]}\n({pct:.0f}%)",
+                    ha="center", va="center", fontsize=pct_font_size,
                     color=txt_color, fontweight="bold")
         if univ_vals[i] > 0 and show_pct_labels:
             pct = 100 * univ_vals[i] / total
             txt_color = get_contrast_text_color(univ_color)
-            ax1.text(solo_vals[i] + pair_vals[i] + univ_vals[i]/2, i, 
-                    f"{univ_vals[i]}\n({pct:.0f}%)", 
-                    ha="center", va="center", fontsize=pct_font_size, 
+            ax1.text(solo_vals[i] + pair_vals[i] + univ_vals[i]/2, i,
+                    f"{univ_vals[i]}\n({pct:.0f}%)",
+                    ha="center", va="center", fontsize=pct_font_size,
                     color=txt_color, fontweight="bold")
         if show_total_label:
-            ax1.text(total + 0.4, i, f"{total} total", ha="left", va="center", 
+            ax1.text(total + 0.4, i, f"{total} total", ha="left", va="center",
                     fontsize=total_font_size, fontweight="bold", color="#2C3E50")
 
     # Annotation for zero-solo model (any model, not just index 0)
     for i, m in enumerate(main_models):
         if solo_vals[i] == 0 and show_annotation:
-            ax1.annotate("100% corroborated\n→ Zero solo hallucinations", 
+            ax1.annotate("100% corroborated\n→ Zero solo hallucinations",
                         xy=(totals[i], i), xytext=(totals[i] + 3, i + 0.4),
                         fontsize=annot_fontsize, color="#C0392B", fontweight="bold",
                         arrowprops=dict(arrowstyle="->", color="#C0392B", lw=annot_box_linewidth),
-                        bbox=dict(boxstyle="round,pad=0.3", facecolor="#FDEDEC", 
+                        bbox=dict(boxstyle="round,pad=0.3", facecolor="#FDEDEC",
                                  edgecolor="#C0392B", linewidth=annot_box_linewidth, alpha=0.9))
             break  # Only annotate first zero-solo model
 
@@ -859,13 +910,19 @@ if show_figC and len(main_models) >= 2:
     ax1.set_yticks(y_pos)
     ax1.set_yticklabels(short_names, fontsize=comp_ytick_label, fontweight="bold")
     ax1.set_xlabel("Number of Extracted Terms", fontsize=comp_xlabel_font, fontweight="bold")
-    ax1.tick_params(axis="x", labelsize=comp_xtick_font)
-    ax1.tick_params(axis="y", labelsize=comp_ytick_font)
+
+    # NEW: tick label sizes + full tick-mark geometry (length / width / direction)
+    ax1.tick_params(axis="x", labelsize=comp_xtick_font,
+                    length=comp_xtick_length, width=comp_xtick_width,
+                    direction=comp_xtick_direction)
+    ax1.tick_params(axis="y", labelsize=comp_ytick_font,
+                    length=comp_ytick_length, width=comp_ytick_width,
+                    direction=comp_ytick_direction)
 
     # Dynamic legend fitting
     if comp_show_legend:
-        legend_c = ax1.legend(loc=comp_legend_pos, fontsize=comp_legend_font, 
-                             framealpha=0.95, edgecolor="black", 
+        legend_c = ax1.legend(loc=comp_legend_pos, fontsize=comp_legend_font,
+                             framealpha=0.95, edgecolor="black",
                              ncol=comp_legend_ncol)
 
     # Spines with adjustable linewidth
@@ -923,7 +980,7 @@ if show_figC and len(main_models) >= 2:
             values = [vals[m] for m in metric_names]
             values += values[:1]
             color = color_map.get(short, "#333333")
-            ax2.plot(angles, values, "o-", linewidth=radar_linewidth, 
+            ax2.plot(angles, values, "o-", linewidth=radar_linewidth,
                     color=color, label=short, markersize=radar_markersize)
             ax2.fill(angles, values, alpha=radar_fill_alpha, color=color)
 
@@ -932,8 +989,11 @@ if show_figC and len(main_models) >= 2:
         ax2.set_ylim(0, 105)
         ax2.set_yticks([20, 40, 60, 80, 100])
         ax2.set_yticklabels(["20", "40", "60", "80", "100"], fontsize=7, color="gray")
+        # NEW: radar tick-mark geometry (angular + radial ticks)
+        ax2.tick_params(axis="x", length=radar_tick_length, width=radar_tick_width)
+        ax2.tick_params(axis="y", length=radar_tick_length, width=radar_tick_width)
         ax2.grid(True, alpha=radar_grid_alpha)
-        ax2.legend(loc="upper right", bbox_to_anchor=(radar_legend_bbox, 1.1), 
+        ax2.legend(loc="upper right", bbox_to_anchor=(radar_legend_bbox, 1.1),
                    fontsize=9, framealpha=0.9)
 
     plt.tight_layout()
@@ -941,7 +1001,7 @@ if show_figC and len(main_models) >= 2:
 
     buf = BytesIO()
     fig_c.savefig(buf, format="png", dpi=download_dpi, bbox_inches="tight", facecolor="white")
-    st.download_button("⬇️ Download Figure C (PNG)", buf.getvalue(), 
+    st.download_button("⬇️ Download Figure C (PNG)", buf.getvalue(),
                       "fig_C_composition_quality.png", "image/png")
     plt.close(fig_c)
 
@@ -967,7 +1027,7 @@ if show_upset and len(main_models) >= 2:
             if shared:
                 intersections_u[combo_set] = sorted(shared)
 
-    intersection_items = sorted(intersections_u.items(), 
+    intersection_items = sorted(intersections_u.items(),
                                key=lambda x: (-len(x[1]), -len(x[0])))
 
     fig_u, ax_u = plt.subplots(figsize=(12, 5), facecolor="white")
@@ -978,10 +1038,10 @@ if show_upset and len(main_models) >= 2:
 
     for m in main_models:
         y = y_positions[m]
-        ax_u.barh(y, set_totals[m], height=0.08, 
-                 color=model_color_map.get(m, "#333"), alpha=0.85, 
+        ax_u.barh(y, set_totals[m], height=0.08,
+                 color=model_color_map.get(m, "#333"), alpha=0.85,
                  edgecolor="black", linewidth=0.8)
-        ax_u.text(set_totals[m] + 0.3, y, f"{set_totals[m]}", 
+        ax_u.text(set_totals[m] + 0.3, y, f"{set_totals[m]}",
                  va="center", ha="left", fontsize=10, fontweight="bold")
 
     combo_labels = []
@@ -1000,8 +1060,8 @@ if show_upset and len(main_models) >= 2:
         combo_counts.append(len(terms))
         combo_models.append(sorted(combo))
 
+    matrix_start = (max(set_totals.values()) + 2) if set_totals else 2
     if combo_labels:
-        matrix_start = max(set_totals.values()) + 2
         x_positions = np.linspace(matrix_start, matrix_start + len(combo_labels)*1.5, len(combo_labels))
 
         for i, (combo, count) in enumerate(zip(combo_models, combo_counts)):
@@ -1009,26 +1069,26 @@ if show_upset and len(main_models) >= 2:
             for m in main_models:
                 y = y_positions[m]
                 if m in combo:
-                    ax_u.scatter(x, y, s=180, c=model_color_map.get(m, "#333"), 
+                    ax_u.scatter(x, y, s=180, c=model_color_map.get(m, "#333"),
                                zorder=5, edgecolors="black", linewidth=1.2)
                 else:
-                    ax_u.scatter(x, y, s=60, c="lightgray", 
+                    ax_u.scatter(x, y, s=60, c="lightgray",
                                zorder=3, edgecolors="gray", linewidth=0.5)
 
             ys_combo = [y_positions[m] for m in combo]
             if len(ys_combo) > 1:
                 ys_combo.sort()
                 for j in range(len(ys_combo)-1):
-                    ax_u.plot([x, x], [ys_combo[j], ys_combo[j+1]], 
+                    ax_u.plot([x, x], [ys_combo[j], ys_combo[j+1]],
                              "k-", linewidth=2, alpha=0.5, zorder=4)
 
             bar_h = count * 0.1
-            ax_u.bar(x, bar_h, width=0.4, bottom=3.0, 
+            ax_u.bar(x, bar_h, width=0.4, bottom=3.0,
                     color="#34495E", alpha=0.85, edgecolor="black", linewidth=0.8)
-            ax_u.text(x, 3.0 + bar_h + 0.15, str(count), 
+            ax_u.text(x, 3.0 + bar_h + 0.15, str(count),
                      ha="center", va="bottom", fontsize=10, fontweight="bold")
-            ax_u.text(x, 2.5, label.replace(" ∩ ", "\n∩\n"), 
-                     ha="center", va="top", fontsize=8.5, 
+            ax_u.text(x, 2.5, combo_labels[i].replace(" ∩ ", "\n∩\n"),
+                     ha="center", va="top", fontsize=8.5,
                      linespacing=0.8, fontweight="bold")
 
     ax_u.set_xlim(-1, matrix_start + len(combo_labels)*1.5 + 1 if combo_labels else 10)
@@ -1079,8 +1139,8 @@ if show_tables:
             st.dataframe(df, use_container_width=True, height=400)
 
             csv = df.to_csv(index=False).encode("utf-8")
-            st.download_button(f"⬇️ Download {key} CSV", csv, 
-                              f"physical_quantities_{key}_annotated.csv", 
+            st.download_button(f"⬇️ Download {key} CSV", csv,
+                              f"physical_quantities_{key}_annotated.csv",
                               "text/csv", key=f"dl_{key}")
 
 # ============================================================
@@ -1089,10 +1149,10 @@ if show_tables:
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#888; font-size:0.85rem; padding:1rem 0;">
-    <strong>Pipeline Note:</strong> Structured quantity extraction is a constraint-satisfaction problem, not a reasoning task. 
-    Models with tighter token probability distributions for rigid formats (Mistral 7B, Qwen 7B) consistently outperform 
+    <strong>Pipeline Note:</strong> Structured quantity extraction is a constraint-satisfaction problem, not a reasoning task.
+    Models with tighter token probability distributions for rigid formats (Mistral 7B, Qwen 7B) consistently outperform
     larger architectures in extraction throughput, validation success, and downstream knowledge graph integrity.<br><br>
-    <em>Model A (Falcon 10B) results were obtained under a 10,000-character context limit; all other models used 50,000 characters. 
+    <em>Model A (Falcon 10B) results were obtained under a 10,000-character context limit; all other models used 50,000 characters.
     Direct count comparisons should account for this five-fold difference in available input context.</em>
 </div>
 """, unsafe_allow_html=True)

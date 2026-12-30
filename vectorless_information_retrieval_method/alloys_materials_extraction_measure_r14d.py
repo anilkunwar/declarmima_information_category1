@@ -1,5 +1,5 @@
 """
-AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.5.1
+AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.5.2
 Unified Chord · Sankey · Network · Heatmap · Circos · 3D UMAP · Animation
 Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Caching & GC
 + Diagnostic Panel · Limited Cache Entries · Capped Figure Sizes
@@ -17,6 +17,18 @@ Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Cachin
           📋 Legend (DOI Legend Panel) tab via callback → session flag → post-tabs JS injection;
           auto-enables the Legend panel if hidden; inline "DOI Legend Quick View" expander
           as a sandbox-proof fallback; round-trip "Back to Unified Chord" button in Legend tab.
++ v2.5.2: ERROR FIXES —
+          (1) StreamlitInvalidHeightError: st.iframe(height=0) is illegal on Streamlit >= 1.69
+              (height must be a positive integer, 'stretch', or 'content'). New
+              render_html_component() wrapper clamps height to >= 1 px and falls back to
+              st.components.v1.html on older builds. Navigation iframe now 1 px.
+          (2) AttributeError 'module umap has no attribute UMAP': the unrelated PyPI package
+              'umap' shadows 'umap-learn'. Robust import shim (hasattr check → umap.umap_
+              recovery → graceful disable) + deterministic 3D PCA fallback so the embedding
+              tab always renders. requirements.txt must list 'umap-learn', NOT 'umap'.
+          (3) "widget created with a default value but also had its value set via the
+              Session State API" warning: all preset-seeded widgets now omit explicit
+              defaults/index; values come solely from seeded session state.
 """
 
 import streamlit as st
@@ -49,11 +61,41 @@ try:
 except Exception:
     HAS_PYVIS = False
 
+# ------------------------------------------------------------------
+# v2.5.2: ROBUST UMAP IMPORT — detects the 'umap' vs 'umap-learn' conflict
+# ------------------------------------------------------------------
+# The PyPI package 'umap' (a different project) also installs a top-level
+# 'umap' module WITHOUT a UMAP class, shadowing 'umap-learn'. Detection:
+#   1. import umap; if it exposes UMAP → all good.
+#   2. else try 'from umap.umap_ import UMAP' (submodule often survives).
+#   3. else disable UMAP with an actionable message; PCA fallback renders.
+# requirements.txt guidance: keep 'umap-learn==0.6.1'; REMOVE 'umap'.
 try:
-    import umap
-    HAS_UMAP = True
-except Exception:
+    import umap as _umap_module
+    if hasattr(_umap_module, 'UMAP'):
+        umap = _umap_module
+        HAS_UMAP = True
+        UMAP_PROBLEM = ""
+    else:
+        try:
+            from umap.umap_ import UMAP as _UMAP_CLASS
+            class _UmapNamespaceShim:
+                UMAP = _UMAP_CLASS
+            umap = _UmapNamespaceShim()
+            HAS_UMAP = True
+            UMAP_PROBLEM = ("Namespace conflict detected: recovered UMAP via 'umap.umap_'. "
+                            "Recommended fix: pip uninstall -y umap && pip install -U umap-learn")
+        except Exception:
+            umap = None
+            HAS_UMAP = False
+            UMAP_PROBLEM = ("The imported 'umap' module has no UMAP class — the unrelated PyPI package "
+                            "'umap' is shadowing 'umap-learn'. Fix: pip uninstall -y umap && "
+                            "pip install -U umap-learn (and remove 'umap' from requirements.txt). "
+                            "A deterministic 3D PCA fallback is used meanwhile.")
+except Exception as _umap_err:
+    umap = None
     HAS_UMAP = False
+    UMAP_PROBLEM = f"umap-learn not importable ({_umap_err}). A deterministic 3D PCA fallback is used."
 
 try:
     from sklearn.preprocessing import StandardScaler
@@ -92,7 +134,7 @@ plt.switch_backend('Agg')
 # PAGE CONFIG
 # ------------------------------------------------------------------
 st.set_page_config(
-    page_title="AlloyExtraction Nexus — Memory-Hardened v2.5.1",
+    page_title="AlloyExtraction Nexus — Memory-Hardened v2.5.2",
     page_icon="🔬",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -564,21 +606,57 @@ def filter_data_by_validation_cached(data_dict_tuple, materials_only, enable_val
     return filtered
 
 # ------------------------------------------------------------------
-# CACHED UMAP EMBEDDING
+# CACHED UMAP EMBEDDING (v2.5.2: guarded — never raises, returns None on failure)
 # ------------------------------------------------------------------
 @st.cache_resource(ttl=600, max_entries=3, show_spinner="Computing UMAP embedding...")
 def compute_umap_embedding_cached(features_tuple, n_neighbors, min_dist, metric):
-    features = np.array(features_tuple)
-    n_samples = len(features)
-    nn = min(n_neighbors, n_samples - 1)
-    if nn < 2 or n_samples < 3:
+    if not HAS_UMAP or not HAS_SKLEARN:
         return None
-    scaler = StandardScaler()
-    X = scaler.fit_transform(features)
-    reducer = umap.UMAP(n_components=3, n_neighbors=nn, min_dist=min_dist,
-                        metric=metric, random_state=42)
-    emb = reducer.fit_transform(X)
-    return emb.tolist()
+    try:
+        features = np.array(features_tuple, dtype=float)
+        n_samples = len(features)
+        nn = min(n_neighbors, n_samples - 1)
+        if nn < 2 or n_samples < 3:
+            return None
+        scaler = StandardScaler()
+        X = scaler.fit_transform(features)
+        reducer = umap.UMAP(n_components=3, n_neighbors=nn, min_dist=min_dist,
+                            metric=metric, random_state=42)
+        emb = reducer.fit_transform(X)
+        return emb.tolist()
+    except Exception:
+        return None
+
+# ------------------------------------------------------------------
+# v2.5.2: DETERMINISTIC 3D PCA FALLBACK (used when UMAP is unavailable)
+# ------------------------------------------------------------------
+def compute_pca_fallback_3d(features):
+    """Standardize → PCA(3). Zero-pads if fewer than 3 components are possible."""
+    from sklearn.decomposition import PCA
+    X = StandardScaler().fit_transform(np.asarray(features, dtype=float))
+    n_samples, n_features = X.shape
+    k = max(1, min(3, n_samples, n_features))
+    emb = PCA(n_components=k, random_state=42).fit_transform(X)
+    if emb.shape[1] < 3:
+        emb = np.hstack([emb, np.zeros((n_samples, 3 - emb.shape[1]))])
+    return emb
+
+# ------------------------------------------------------------------
+# v2.5.2: SAFE HTML COMPONENT RENDERER
+# ------------------------------------------------------------------
+def render_html_component(html_str: str, height_px: int = 400):
+    """Streamlit >= 1.69 rejects height=0 (StreamlitInvalidHeightError).
+    Height must be a POSITIVE integer, 'stretch', or 'content'. Clamp to >= 1.
+    Falls back to st.components.v1.html on builds without st.iframe."""
+    h = max(1, int(height_px))
+    try:
+        st.iframe(html_str, height=h)
+    except Exception:
+        try:
+            import streamlit.components.v1 as _components
+            _components.html(html_str, height=h)
+        except Exception as e:
+            st.error(f"HTML component render failed: {e}")
 
 # ------------------------------------------------------------------
 # CACHED PYVIS NETWORK
@@ -1302,7 +1380,7 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
     return fig
 
 # ------------------------------------------------------------------
-# UMAP FEATURE BUILDER
+# UMAP FEATURE BUILDER (v2.5.2: .get guards for filtered-out model keys)
 # ------------------------------------------------------------------
 @st.cache_data(ttl=300, show_spinner="Building UMAP features...")
 def build_umap_features_cached(all_models_data_json):
@@ -1316,7 +1394,7 @@ def build_umap_features_cached(all_models_data_json):
         total = 0
         presence = []
         for mk in MODEL_META.keys():
-            cnt = sum(data.get(doi, {}).get(mat, 0) for doi, data in all_models_data[mk].items())
+            cnt = sum(data.get(mat, 0) for data in all_models_data.get(mk, {}).values())
             vec.append(np.log1p(cnt))
             total += cnt
             presence.append(1 if cnt > 0 else 0)
@@ -1341,6 +1419,9 @@ def build_umap_features_cached(all_models_data_json):
         'doi_counts': doi_counts
     }
 
+# ------------------------------------------------------------------
+# v2.5.2: 3D EMBEDDING — UMAP with deterministic PCA fallback (never crashes)
+# ------------------------------------------------------------------
 def draw_umap_3d(all_models_data, n_neighbors=5, min_dist=0.3, metric='euclidean',
                   marker_size=None, marker_line_width=1.2, marker_line_color='black',
                   marker_sizemin=6, opacity=0.9,
@@ -1350,8 +1431,12 @@ def draw_umap_3d(all_models_data, n_neighbors=5, min_dist=0.3, metric='euclidean
                   camera_eye_x=1.6, camera_eye_y=1.6, camera_eye_z=1.3,
                   paper_bgcolor='white', plot_bgcolor='white',
                   margin_l=0, margin_r=0, margin_t=50, margin_b=0):
-    if not HAS_UMAP or not HAS_SKLEARN:
-        return None, "UMAP or scikit-learn not installed."
+    """Returns (fig, note). note is '' on pure UMAP success, an informational
+    message when the PCA fallback was used, or an error string when fig is None."""
+    if not HAS_SKLEARN:
+        return None, "scikit-learn not installed. `pip install scikit-learn`."
+    if not HAS_PLOTLY:
+        return None, "Plotly not installed. `pip install plotly`."
 
     import json
     data_json = json.dumps(all_models_data)
@@ -1365,15 +1450,24 @@ def draw_umap_3d(all_models_data, n_neighbors=5, min_dist=0.3, metric='euclidean
 
     n_samples = len(labels)
     if n_samples < 3:
-        return None, "Need ≥3 materials for UMAP."
+        return None, "Need ≥3 materials for a 3D embedding."
     nn = min(n_neighbors, n_samples - 1)
-    if nn < 2:
-        return None, "Not enough samples for UMAP neighbors."
 
-    emb_list = compute_umap_embedding_cached(tuple(map(tuple, features)), nn, min_dist, metric)
-    if emb_list is None:
-        return None, "UMAP embedding failed."
-    emb = np.array(emb_list)
+    fallback_note = ""
+    emb = None
+    if HAS_UMAP and nn >= 2:
+        emb_list = compute_umap_embedding_cached(tuple(map(tuple, features)), nn, min_dist, metric)
+        if emb_list is not None:
+            emb = np.array(emb_list)
+
+    if emb is None:
+        try:
+            emb = compute_pca_fallback_3d(features)
+            fallback_note = ("UMAP unavailable or failed — deterministic 3D PCA fallback shown. " + UMAP_PROBLEM).strip()
+            title_text = title_text + " (PCA fallback)"
+            xaxis_title, yaxis_title, zaxis_title = 'PC 1', 'PC 2', 'PC 3'
+        except Exception as e:
+            return None, f"UMAP and PCA fallback both failed: {e}"
 
     df = pd.DataFrame({
         'UMAP1': emb[:, 0], 'UMAP2': emb[:, 1], 'UMAP3': emb[:, 2],
@@ -1381,13 +1475,13 @@ def draw_umap_3d(all_models_data, n_neighbors=5, min_dist=0.3, metric='euclidean
         'RawMaterial': labels,
         'Category': categories, 'TotalCount': totals,
         'DOIs': doi_counts,
-        'InB': [p[0] for p in presence], 'InC': [p[1] for p in presence],
-        'InD': [p[2] for p in presence],
+        'InA': [p[0] for p in presence], 'InB': [p[1] for p in presence],
+        'InC': [p[2] for p in presence], 'InD': [p[3] for p in presence],
     })
     color_map = {cat: CATEGORY_COLORS.get(cat, '#cccccc') for cat in set(categories)}
     scatter_kwargs = dict(
         color='Category', size='TotalCount',
-        hover_data=['RawMaterial', 'TotalCount', 'DOIs', 'InB', 'InC', 'InD'],
+        hover_data=['RawMaterial', 'TotalCount', 'DOIs', 'InA', 'InB', 'InC', 'InD'],
         color_discrete_map=color_map,
         title=title_text,
         opacity=opacity,
@@ -1408,7 +1502,7 @@ def draw_umap_3d(all_models_data, n_neighbors=5, min_dist=0.3, metric='euclidean
         margin=dict(l=margin_l, r=margin_r, t=margin_t, b=margin_b),
         title=dict(font=dict(size=title_font_size, family=title_font_family))
     )
-    return fig, None
+    return fig, fallback_note
 
 # ------------------------------------------------------------------
 # ANIMATION DATA BUILDERS
@@ -1461,7 +1555,7 @@ def build_consensus_animation_data(all_models_data):
         models_found = []
         max_cnt = 0
         for mk in MODEL_META.keys():
-            cnt = sum(data.get(doi, {}).get(mat, 0) for doi, data in all_models_data[mk].items())
+            cnt = sum(data.get(mat, 0) for data in all_models_data.get(mk, {}).values())
             if cnt > 0:
                 models_found.append(mk)
             max_cnt = max(max_cnt, cnt)
@@ -1498,6 +1592,9 @@ if 'validation_cache' not in st.session_state:
 # Each preset is a dict mapping widget-key -> value, scoped per tab.
 # `apply_preset(tab, preset_name)` writes them into st.session_state and
 # triggers a rerun so every widget picks up its new value.
+# v2.5.2 NOTE: every widget whose key appears here is created WITHOUT an
+# explicit default value/index — the seeded session state is the single
+# source of truth (eliminates the "default value + Session State API" warning).
 PRESETS = {
     # ---- DEFAULT (matches original sidebar slider defaults) ----
     'default': {
@@ -1718,7 +1815,7 @@ PRESETS = {
 
 # Per-tab canonical key lists (used to gate which keys a preset touches
 # when its button is clicked inside one specific tab).
-# NOTE (v2.5.0): the new chord_leg_* editable-legend keys start with 'chord_',
+# NOTE (v2.5.0): the chord_leg_* editable-legend keys start with 'chord_',
 # so they are automatically included in the chord tab's preset scope.
 TAB_PRESET_KEYS = {
     'global': ['g_font_family', 'g_dpi_default', 'g_format_default', 'g_axes_linewidth'],
@@ -1827,9 +1924,10 @@ def chord_legend_short_names():
 #   1. Bottom button (on_click callback) sets st.session_state['tab_jump_target']
 #      and force-enables the destination tab's sidebar toggle (safe: callbacks
 #      run BEFORE widgets are instantiated on the rerun).
-#   2. AFTER st.tabs(...) has rendered all tab containers, a zero-height iframe
-#      injects JS into the same-origin parent document, finds the tab button
-#      whose text contains the target label, and .click()s it (with retries).
+#   2. AFTER st.tabs(...) has rendered all tab containers, a 1-px iframe
+#      (v2.5.2: height=0 is illegal on Streamlit >= 1.69) injects JS into the
+#      same-origin parent document, finds the tab button whose text contains
+#      the target label, and .click()s it (with retries).
 #   3. The flag is consumed (popped) so the injection fires exactly once.
 # Fallback: an inline "DOI Legend Quick View" expander at the bottom of the
 # Chord tab works even on deployments that sandbox component iframes.
@@ -1887,6 +1985,8 @@ def jump_to_chord_tab():
 
 # Seed session_state with default-preset values on first run so widgets
 # have well-defined starting points even before the user opens an expander.
+# v2.5.2: this is the ONLY source of initial values for seeded widget keys —
+# the widgets themselves pass no explicit default (no Session-State warning).
 if not st.session_state.get('_presets_seeded', False):
     for k, v in PRESETS['default'].items():
         if k not in st.session_state:
@@ -1964,14 +2064,16 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("## ⚙️ Diagram Toggles")
-    # v2.5.1: chord & legend-panel toggles are now KEYED so the cross-tab
+    # v2.5.1: chord & legend-panel toggles are KEYED so the cross-tab
     # navigation callbacks can force-enable the destination tab safely.
     show_chord = st.checkbox("Unified Chord", value=True, key='show_chord_toggle')
     show_sankey = st.checkbox("Sankey Flow", value=True)
     show_network = st.checkbox("Network Graph", value=HAS_PYVIS)
     show_heatmap = st.checkbox("Agreement Heatmap", value=True)
     show_circos = st.checkbox("Circos Radial", value=True)
-    show_umap = st.checkbox("3D UMAP", value=HAS_UMAP)
+    # v2.5.2: available with UMAP OR with the PCA fallback (scikit-learn only).
+    show_umap = st.checkbox("3D UMAP", value=(HAS_UMAP or HAS_SKLEARN),
+                            help="Uses UMAP when 'umap-learn' is healthy; otherwise a deterministic 3D PCA fallback.")
     show_animation = st.checkbox("Animated Transitions", value=HAS_PLOTLY)
     show_validation = st.checkbox("Validation Table", value=True)
     show_legend_panel = st.checkbox("DOI Legend Panel", value=True, key='show_legend_panel_toggle')
@@ -1979,6 +2081,7 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("## 🎨 Global Typography")
     st.markdown("<small>Applies to every figure. Per-tab customization panels live at the top of each tab.</small>", unsafe_allow_html=True)
+    # v2.5.2: seeded keys → NO explicit default/index (values from session state).
     g_font_family = st.selectbox(
         "Font family",
         ['Serif (Times New Roman)', 'Sans-serif (Helvetica)',
@@ -1989,13 +2092,13 @@ with st.sidebar:
     apply_font_family(g_font_family)
 
     g_axes_linewidth = st.slider(
-        "Axes / spine linewidth", 0.3, 3.0, 1.2, 0.1, key='g_axes_linewidth',
+        "Axes / spine linewidth", 0.3, 3.0, step=0.1, key='g_axes_linewidth',
         help="Affects every figure's axis linewidth."
     )
     plt.rcParams['axes.linewidth'] = g_axes_linewidth
 
     g_dpi_default = st.slider(
-        "Default raster DPI", 100, 600, 300, 50, key='g_dpi_default',
+        "Default raster DPI", 100, 600, step=50, key='g_dpi_default',
         help="Used by per-tab panels as the starting DPI for PNG exports."
     )
     g_format_default = st.selectbox(
@@ -2027,8 +2130,12 @@ with st.sidebar:
             <span class="diag-metric">🧠 Memory: <span class="{'diag-warn' if mem_warn else 'diag-ok'}">{mem_mb:.1f} MB</span></span>
             <span class="diag-metric">🔑 Session Keys: {len(st.session_state)}</span>
             <span class="diag-metric">💾 Cache: Auto-managed (TTL + max_entries)</span>
+            <span class="diag-metric">🧭 UMAP: <span class="{'diag-ok' if HAS_UMAP else 'diag-warn'}">{'OK' if HAS_UMAP else 'PCA fallback'}</span></span>
         </div>
         """, unsafe_allow_html=True)
+
+        if not HAS_UMAP and UMAP_PROBLEM:
+            st.warning(UMAP_PROBLEM)
 
         if mem_warn:
             st.warning("⚠️ Memory usage high! Consider clearing cache or reducing dataset size.")
@@ -2055,8 +2162,8 @@ display_data = filter_data_by_validation_cached(
 # ------------------------------------------------------------------
 # MAIN HEADER
 # ------------------------------------------------------------------
-st.markdown('<div class="main-header">AlloyExtraction Nexus v2.5.1</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Editable Chord Legend Texts • Chord ⇄ DOI Legend Cross-Tab Navigation</div>', unsafe_allow_html=True)
+st.markdown('<div class="main-header">AlloyExtraction Nexus v2.5.2</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Editable Chord Legend • Cross-Tab Navigation • UMAP/PCA Resilience</div>', unsafe_allow_html=True)
 
 # Context-limit banner for Model A
 st.markdown("""
@@ -2108,56 +2215,56 @@ tabs = st.tabs(tab_labels)
 t_idx = 0
 
 # ------------------------------------------------------------------
-# TAB 1: UNIFIED CHORD (v2.5.1 — Label Modes + Editable Legend + Legend-Tab Link)
+# TAB 1: UNIFIED CHORD (v2.5.2 — Label Modes + Editable Legend + Legend-Tab Link)
 # ------------------------------------------------------------------
 if show_chord:
     with tabs[t_idx]:
         st.markdown("### Unified Multi-Model Chord Diagram")
-        st.markdown("<div class='caption'>v2.5.1: 4 label modes + per-model/consensus/DOI toggles + fully editable legend texts + bottom button linking to the 📋 DOI Legend Panel tab.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>v2.5.2: 4 label modes + per-model/consensus/DOI toggles + fully editable legend texts + bottom button linking to the 📋 DOI Legend Panel tab.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize Chord Diagram", expanded=False):
             preset_row('chord', 'chord')
 
             st.markdown("📐 **Figure & Export**")
             _c = st.columns(4)
-            chord_w = _c[0].slider("Width (in)", 4, 24, 16, key='chord_w')
-            chord_h = _c[1].slider("Height (in)", 4, 24, 16, key='chord_h')
-            chord_dpi = _c[2].slider("DPI", 100, 600, 300, 50, key='chord_dpi')
+            chord_w = _c[0].slider("Width (in)", 4, 24, key='chord_w')
+            chord_h = _c[1].slider("Height (in)", 4, 24, key='chord_h')
+            chord_dpi = _c[2].slider("DPI", 100, 600, step=50, key='chord_dpi')
             chord_fmt = _c[3].selectbox("Format", ['PNG', 'PDF', 'SVG'], key='chord_fmt')
 
             st.markdown("🔤 **Typography**")
             _c = st.columns(3)
-            chord_fs = _c[0].slider("Label font size", 5, 24, 10, key='chord_fs')
-            chord_title_size = _c[1].slider("Title size", 8, 32, 18, key='chord_title_size')
-            chord_title_pad = _c[2].slider("Title pad", 0, 50, 20, key='chord_title_pad')
+            chord_fs = _c[0].slider("Label font size", 5, 24, key='chord_fs')
+            chord_title_size = _c[1].slider("Title size", 8, 32, key='chord_title_size')
+            chord_title_pad = _c[2].slider("Title pad", 0, 50, key='chord_title_pad')
             chord_title_text = st.text_input("Title text", key='chord_title_text')
 
             st.markdown("⭕ **Chord Geometry**")
             _c = st.columns(4)
-            chord_r = _c[0].slider("Radius", 0.5, 2.8, 1.0, 0.05, key='chord_r')
-            chord_nw = _c[1].slider("Node arc width", 0.02, 0.32, 0.08, 0.01, key='chord_nw')
-            chord_gap = _c[2].slider("Gap padding", 0.0, 0.08, 0.015, 0.005, key='chord_gap')
-            chord_lo = _c[3].slider("Label offset", 0.10, 0.60, 0.20, 0.01, key='chord_lo')
+            chord_r = _c[0].slider("Radius", 0.5, 2.8, step=0.05, key='chord_r')
+            chord_nw = _c[1].slider("Node arc width", 0.02, 0.32, step=0.01, key='chord_nw')
+            chord_gap = _c[2].slider("Gap padding", 0.0, 0.08, step=0.005, key='chord_gap')
+            chord_lo = _c[3].slider("Label offset", 0.10, 0.60, step=0.01, key='chord_lo')
 
             st.markdown("🌐 **Ribbons & Curves**")
             _c = st.columns(4)
-            chord_ra = _c[0].slider("Ribbon alpha", 0.1, 1.0, 0.55, 0.05, key='chord_ra')
-            chord_minrw = _c[1].slider("Min ribbon width", 0.2, 6.0, 0.8, 0.1, key='chord_minrw')
-            chord_maxrw = _c[2].slider("Max ribbon width", 1.0, 20.0, 6.0, 0.2, key='chord_maxrw')
-            chord_ct = _c[3].slider("Curve tension", 0.15, 0.60, 0.35, 0.05, key='chord_ct')
+            chord_ra = _c[0].slider("Ribbon alpha", 0.1, 1.0, step=0.05, key='chord_ra')
+            chord_minrw = _c[1].slider("Min ribbon width", 0.2, 6.0, step=0.1, key='chord_minrw')
+            chord_maxrw = _c[2].slider("Max ribbon width", 1.0, 20.0, step=0.2, key='chord_maxrw')
+            chord_ct = _c[3].slider("Curve tension", 0.15, 0.60, step=0.05, key='chord_ct')
 
             st.markdown("🎨 **Colors, Labels & Legend**")
             _c = st.columns(3)
-            chord_cmap = _c[0].selectbox("Colormap", ALL_COLORMAPS, index=ALL_COLORMAPS.index(st.session_state.get('chord_cmap', 'turbo')), key='chord_cmap')
+            chord_cmap = _c[0].selectbox("Colormap", ALL_COLORMAPS, key='chord_cmap')
             chord_dc = _c[1].color_picker("DOI color", key='chord_dc')
             chord_consensus_color = _c[2].color_picker("Consensus color", key='chord_consensus_color')
             _c = st.columns(3)
             chord_label_mode = _c[0].selectbox("Label mode", ['radial', 'parallel', 'vertical', 'inclined'], key='chord_label_mode')
             chord_node_edgecolor = _c[1].color_picker("Node edge color", key='chord_node_edgecolor')
-            chord_node_edgewidth = _c[2].slider("Node edge width", 0.0, 3.0, 0.8, 0.1, key='chord_node_edgewidth')
+            chord_node_edgewidth = _c[2].slider("Node edge width", 0.0, 3.0, step=0.1, key='chord_node_edgewidth')
             _c = st.columns(3)
-            chord_wedge_alpha = _c[0].slider("Wedge alpha", 0.3, 1.0, 0.9, 0.05, key='chord_wedge_alpha')
+            chord_wedge_alpha = _c[0].slider("Wedge alpha", 0.3, 1.0, step=0.05, key='chord_wedge_alpha')
             chord_label_color = _c[1].color_picker("Label color", key='chord_label_color')
-            chord_legend_fs = _c[2].slider("Legend font size", 5, 18, 10, key='chord_legend_fs')
+            chord_legend_fs = _c[2].slider("Legend font size", 5, 18, key='chord_legend_fs')
 
             st.markdown("<small><b>Visibility & Legend</b></small>", unsafe_allow_html=True)
             _c = st.columns(4)
@@ -2176,11 +2283,11 @@ if show_chord:
             # ------------------------------------------------------
             # v2.5.0: LEGEND TEXT EDITOR — every legend entry is editable
             # ------------------------------------------------------
-            st.markdown("🏷️ **Legend Text Editor** <small>(v2.5.0 — edit every legend entry; leave a field blank to restore its default label)</small>", unsafe_allow_html=True)
+            st.markdown("🏷️ **Legend Text Editor** <small>(edit every legend entry; leave a field blank to restore its default label)</small>", unsafe_allow_html=True)
             _c = st.columns(2)
             chord_leg_title = _c[0].text_input("Legend title", key='chord_leg_title',
                                                help="Title displayed above the chord legend box.")
-            chord_leg_title_fs = _c[1].slider("Legend title size", 6, 24, 11, key='chord_leg_title_fs')
+            chord_leg_title_fs = _c[1].slider("Legend title size", 6, 24, key='chord_leg_title_fs')
 
             _cons_col = st.session_state.get('chord_consensus_color', '#8E44AD')
             _doi_col = st.session_state.get('chord_dc', '#34495E')
@@ -2308,7 +2415,7 @@ if show_chord:
                             "in the sidebar, it is re-enabled automatically.")
         _nav[1].markdown(
             "<div class='caption' style='margin-top:0.4rem;'>"
-            "<b>Cross-tab navigation (v2.5.1):</b> this button switches the app to the "
+            "<b>Cross-tab navigation:</b> this button switches the app to the "
             "<b>📋 Legend</b> tab (full DOI alias table + JSON export/import). "
             "If your deployment sandboxes component iframes and the jump does not fire, "
             "use the inline <b>Quick View</b> expander above instead.</div>",
@@ -2326,14 +2433,14 @@ if show_sankey:
             preset_row('sankey', 'sankey')
             st.markdown("📐 **Layout & Title**")
             _c = st.columns(3)
-            sankey_fs = _c[0].slider("Font size", 6, 24, 12, key='sankey_fs')
+            sankey_fs = _c[0].slider("Font size", 6, 24, key='sankey_fs')
             sankey_title = _c[1].text_input("Title suffix (blank = auto per model)", key='sankey_title')
-            sankey_link_alpha = _c[2].slider("Link alpha", 0.05, 1.0, 0.25, 0.05, key='sankey_link_alpha')
+            sankey_link_alpha = _c[2].slider("Link alpha", 0.05, 1.0, step=0.05, key='sankey_link_alpha')
             st.markdown("🧱 **Nodes**")
             _c = st.columns(3)
-            sankey_node_pad = _c[0].slider("Node pad (px)", 4, 60, 18, key='sankey_node_pad')
-            sankey_node_thick = _c[1].slider("Node thickness (px)", 6, 60, 22, key='sankey_node_thick')
-            sankey_node_line = _c[2].slider("Node line width", 0.0, 3.0, 0.6, 0.1, key='sankey_node_line')
+            sankey_node_pad = _c[0].slider("Node pad (px)", 4, 60, key='sankey_node_pad')
+            sankey_node_thick = _c[1].slider("Node thickness (px)", 6, 60, key='sankey_node_thick')
+            sankey_node_line = _c[2].slider("Node line width", 0.0, 3.0, step=0.1, key='sankey_node_line')
             st.markdown("🎨 **Colors**")
             _c = st.columns(2)
             sankey_src_color = _c[0].color_picker("Paper / source color", key='sankey_src_color')
@@ -2381,23 +2488,23 @@ if show_network:
             preset_row('network', 'network')
             st.markdown("📐 **Canvas**")
             _c = st.columns(3)
-            net_height = _c[0].slider("Canvas height (px)", 320, 1200, 720, 20, key='net_height')
-            net_stab_iters = _c[1].slider("Stabilization iters", 50, 600, 200, 10, key='net_stab_iters')
-            net_edge_cap = _c[2].slider("Max edge width", 1, 12, 4, key='net_edge_cap')
+            net_height = _c[0].slider("Canvas height (px)", 320, 1200, step=20, key='net_height')
+            net_stab_iters = _c[1].slider("Stabilization iters", 50, 600, step=10, key='net_stab_iters')
+            net_edge_cap = _c[2].slider("Max edge width", 1, 12, key='net_edge_cap')
             st.markdown("🧲 **Physics**")
             _c = st.columns(3)
-            net_gravity = _c[0].slider("Gravity", -20000, 0, -9000, 100, key='net_gravity')
-            net_central_grav = _c[1].slider("Central gravity", 0.0, 2.0, 0.35, 0.05, key='net_central_grav')
-            net_damping = _c[2].slider("Damping", 0.0, 0.5, 0.09, 0.01, key='net_damping')
+            net_gravity = _c[0].slider("Gravity", -20000, 0, step=100, key='net_gravity')
+            net_central_grav = _c[1].slider("Central gravity", 0.0, 2.0, step=0.05, key='net_central_grav')
+            net_damping = _c[2].slider("Damping", 0.0, 0.5, step=0.01, key='net_damping')
             _c = st.columns(2)
-            net_spring_len = _c[0].slider("Spring length", 30, 400, 140, 10, key='net_spring_len')
-            net_spring_str = _c[1].slider("Spring strength", 0.005, 0.20, 0.04, 0.005, key='net_spring_str')
+            net_spring_len = _c[0].slider("Spring length", 30, 400, step=10, key='net_spring_len')
+            net_spring_str = _c[1].slider("Spring strength", 0.005, 0.20, step=0.005, key='net_spring_str')
             st.markdown("🔲 **Node Sizes & Fonts**")
             _c = st.columns(4)
-            net_paper_size = _c[0].slider("Paper size", 6, 40, 18, key='net_paper_size')
-            net_paper_fs = _c[1].slider("Paper font", 6, 28, 14, key='net_paper_fs')
-            net_mat_size = _c[2].slider("Mat size", 6, 40, 14, key='net_mat_size')
-            net_mat_fs = _c[3].slider("Mat font", 6, 28, 12, key='net_mat_fs')
+            net_paper_size = _c[0].slider("Paper size", 6, 40, key='net_paper_size')
+            net_paper_fs = _c[1].slider("Paper font", 6, 28, key='net_paper_fs')
+            net_mat_size = _c[2].slider("Mat size", 6, 40, key='net_mat_size')
+            net_mat_fs = _c[3].slider("Mat font", 6, 28, key='net_mat_fs')
             net_show_legend = st.checkbox("Show legend", key='net_show_legend')
 
         if not HAS_PYVIS:
@@ -2415,7 +2522,8 @@ if show_network:
                 edge_width_cap=net_edge_cap, show_legend=net_show_legend,
             )
             if html:
-                st.iframe(html, height=net_height + 40)
+                # v2.5.2: safe wrapper (height clamped >= 1; legacy fallback)
+                render_html_component(html, height_px=net_height + 40)
                 if legend_html:
                     st.markdown(legend_html, unsafe_allow_html=True)
                 st.download_button("⬇️ Download Network HTML", html.encode('utf-8'),
@@ -2435,29 +2543,29 @@ if show_heatmap:
             preset_row('heatmap', 'heatmap')
             st.markdown("📐 **Figure & Export**")
             _c = st.columns(4)
-            heat_w = _c[0].slider("Width (in)", 4, 24, 14, key='heat_w')
-            heat_h = _c[1].slider("Height (in)", 3, 16, 8, key='heat_h')
-            heat_dpi = _c[2].slider("DPI", 100, 600, 300, 50, key='heat_dpi')
+            heat_w = _c[0].slider("Width (in)", 4, 24, key='heat_w')
+            heat_h = _c[1].slider("Height (in)", 3, 16, key='heat_h')
+            heat_dpi = _c[2].slider("DPI", 100, 600, step=50, key='heat_dpi')
             heat_fmt = _c[3].selectbox("Format", ['PNG', 'PDF', 'SVG'], key='heat_fmt')
             st.markdown("🔤 **Typography**")
             _c = st.columns(4)
-            heat_fs = _c[0].slider("Tick font", 5, 24, 10, key='heat_fs')
-            heat_label_fs = _c[1].slider("Label font", 5, 24, 10, key='heat_label_fs')
-            heat_cell_fs = _c[2].slider("Cell label font", 5, 18, 9, key='heat_cell_fs')
-            heat_rotation = _c[3].slider("X-tick rotation", 0, 90, 55, key='heat_rotation')
+            heat_fs = _c[0].slider("Tick font", 5, 24, key='heat_fs')
+            heat_label_fs = _c[1].slider("Label font", 5, 24, key='heat_label_fs')
+            heat_cell_fs = _c[2].slider("Cell label font", 5, 18, key='heat_cell_fs')
+            heat_rotation = _c[3].slider("X-tick rotation", 0, 90, key='heat_rotation')
             _c = st.columns(3)
-            heat_title_size = _c[0].slider("Title size", 8, 32, 16, key='heat_title_size')
-            heat_axis_label_size = _c[1].slider("Axis label size", 6, 24, 13, key='heat_axis_label_size')
+            heat_title_size = _c[0].slider("Title size", 8, 32, key='heat_title_size')
+            heat_axis_label_size = _c[1].slider("Axis label size", 6, 24, key='heat_axis_label_size')
             heat_cbar_label = _c[2].text_input("Colorbar label", key='heat_cbar_label')
             _c = st.columns(2)
             heat_title = _c[0].text_input("Title", key='heat_title')
             heat_xlabel = _c[1].text_input("X label", key='heat_xlabel')
             _c = st.columns(2)
             heat_ylabel = _c[0].text_input("Y label", key='heat_ylabel')
-            heat_cmap = _c[1].selectbox("Colormap", ALL_COLORMAPS, index=ALL_COLORMAPS.index(st.session_state.get('heat_cmap', 'YlOrRd')), key='heat_cmap')
+            heat_cmap = _c[1].selectbox("Colormap", ALL_COLORMAPS, key='heat_cmap')
             _c = st.columns(2)
-            heat_vmin = _c[0].slider("Color vmin", 0, 5, 0, key='heat_vmin')
-            heat_vmax = _c[1].slider("Color vmax", 1, 10, 3, key='heat_vmax')
+            heat_vmin = _c[0].slider("Color vmin", 0, 5, key='heat_vmin')
+            heat_vmax = _c[1].slider("Color vmax", 1, 10, key='heat_vmax')
 
         fig_h = draw_heatmap(
             display_data, cmap_name=heat_cmap, vmin=heat_vmin, vmax=heat_vmax,
@@ -2478,38 +2586,38 @@ if show_heatmap:
 if show_circos:
     with tabs[t_idx]:
         st.markdown("### Circos-Style Radial Histogram")
-        st.markdown("<div class='caption'>v2.4: enhanced label padding + buffer prevents text-image overlap. Smart rotation keeps labels readable. Inner bar count numbers removed. Title includes all 4 LLMs with show/hide toggle.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>Enhanced label padding + buffer prevents text-image overlap. Smart rotation keeps labels readable. Inner bar count numbers removed. Title includes all 4 LLMs with show/hide toggle.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize Circos", expanded=False):
             preset_row('circos', 'circos')
             st.markdown("📐 **Figure & Export**")
             _c = st.columns(4)
-            circ_w = _c[0].slider("Width (in)", 4, 24, 14, key='circ_w')
-            circ_h = _c[1].slider("Height (in)", 4, 24, 14, key='circ_h')
-            circ_dpi = _c[2].slider("DPI", 100, 600, 300, 50, key='circ_dpi')
+            circ_w = _c[0].slider("Width (in)", 4, 24, key='circ_w')
+            circ_h = _c[1].slider("Height (in)", 4, 24, key='circ_h')
+            circ_dpi = _c[2].slider("DPI", 100, 600, step=50, key='circ_dpi')
             circ_fmt = _c[3].selectbox("Format", ['PNG', 'PDF', 'SVG'], key='circ_fmt')
             st.markdown("🔤 **Typography & Title**")
             _c = st.columns(3)
-            circ_fs = _c[0].slider("Label font size", 5, 24, 9, key='circ_fs')
-            circ_title_size = _c[1].slider("Title size", 8, 32, 16, key='circ_title_size')
+            circ_fs = _c[0].slider("Label font size", 5, 24, key='circ_fs')
+            circ_title_size = _c[1].slider("Title size", 8, 32, key='circ_title_size')
             circ_show_labels = _c[2].checkbox("Show labels", key='circ_show_labels')
             circ_show_title = st.checkbox("Show title", key='circ_show_title')
             circ_show_legend = st.checkbox("Show legend", key='circ_show_legend')
             circ_title_text = st.text_input("Title text", key='circ_title_text')
             st.markdown("⭕ **Geometry**")
             _c = st.columns(4)
-            circ_inner_r = _c[0].slider("Inner radius", 0.3, 4.0, 1.0, 0.05, key='circ_inner_r')
-            circ_track_h = _c[1].slider("Track height", 0.2, 3.0, 0.5, 0.05, key='circ_track_h')
-            circ_gap_deg = _c[2].slider("Gap (°)", 0.0, 20.0, 1.5, 0.5, key='circ_gap_deg')
-            circ_max_scale = _c[3].slider("Bar scale", 0.3, 4.0, 1.0, 0.05, key='circ_max_scale')
+            circ_inner_r = _c[0].slider("Inner radius", 0.3, 4.0, step=0.05, key='circ_inner_r')
+            circ_track_h = _c[1].slider("Track height", 0.2, 3.0, step=0.05, key='circ_track_h')
+            circ_gap_deg = _c[2].slider("Gap (°)", 0.0, 20.0, step=0.5, key='circ_gap_deg')
+            circ_max_scale = _c[3].slider("Bar scale", 0.3, 4.0, step=0.05, key='circ_max_scale')
             _c = st.columns(2)
-            circ_label_pad = _c[0].slider("Label padding", 0.10, 1.0, 0.40, 0.05, key='circ_label_pad')
-            circ_label_buf = _c[1].slider("Label buffer", 0.05, 0.50, 0.15, 0.05, key='circ_label_buf')
+            circ_label_pad = _c[0].slider("Label padding", 0.10, 1.0, step=0.05, key='circ_label_pad')
+            circ_label_buf = _c[1].slider("Label buffer", 0.05, 0.50, step=0.05, key='circ_label_buf')
             st.markdown("🎨 **Bars, Rim & Colors**")
             _c = st.columns(4)
-            circ_bar_alpha = _c[0].slider("Bar alpha", 0.3, 1.0, 0.92, 0.02, key='circ_bar_alpha')
-            circ_bar_edge_w = _c[1].slider("Bar edge width", 0.0, 2.0, 0.4, 0.1, key='circ_bar_edge_w')
+            circ_bar_alpha = _c[0].slider("Bar alpha", 0.3, 1.0, step=0.02, key='circ_bar_alpha')
+            circ_bar_edge_w = _c[1].slider("Bar edge width", 0.0, 2.0, step=0.1, key='circ_bar_edge_w')
             circ_rot_mode = _c[2].selectbox("Rotation", ['auto', 'horizontal'], key='circ_rot_mode')
-            circ_cmap = _c[3].selectbox("Rim colormap", ALL_COLORMAPS, index=ALL_COLORMAPS.index(st.session_state.get('circ_cmap', 'viridis')), key='circ_cmap')
+            circ_cmap = _c[3].selectbox("Rim colormap", ALL_COLORMAPS, key='circ_cmap')
             circ_leg_pos = st.selectbox("Legend position",
                 ['upper right', 'lower right', 'upper left', 'lower left', 'center right', 'center left', 'best'],
                 key='circ_leg_pos')
@@ -2533,34 +2641,36 @@ if show_circos:
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 6: 3D UMAP (CACHED)
+# TAB 6: 3D UMAP (v2.5.2 — CACHED, with deterministic PCA fallback)
 # ------------------------------------------------------------------
 if show_umap:
     with tabs[t_idx]:
         st.markdown("### 3D UMAP Clustering of Materials")
-        st.markdown("<div class='caption'>UMAP on occurrence vectors. Color = taxonomy; size = total count. Black edges for visibility.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>UMAP on occurrence vectors (PCA fallback if 'umap-learn' is unhealthy). Color = taxonomy; size = total count. Black edges for visibility.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize UMAP", expanded=False):
             preset_row('umap', 'umap')
             st.markdown("🧠 **UMAP Algorithm**")
             _c = st.columns(3)
-            umap_nn = _c[0].slider("Neighbors", 2, 30, 5, step=2, key='umap_nn')
-            umap_md = _c[1].slider("Min distance", 0.05, 1.8, 0.3, step=0.05, key='umap_md')
+            umap_nn = _c[0].slider("Neighbors", 2, 30, step=2, key='umap_nn')
+            umap_md = _c[1].slider("Min distance", 0.05, 1.8, step=0.05, key='umap_md')
             umap_met = _c[2].selectbox("Metric", ['euclidean', 'cosine', 'correlation'], key='umap_met')
             st.markdown("⭐ **Markers**")
             _c = st.columns(3)
-            umap_marker_line_w = _c[0].slider("Marker edge width", 0.2, 4.0, 1.2, 0.1, key='umap_marker_line_w')
-            umap_marker_sizemin = _c[1].slider("Min marker size", 2, 20, 6, key='umap_marker_sizemin')
-            umap_opacity = _c[2].slider("Opacity", 0.3, 1.0, 0.9, 0.05, key='umap_opacity')
+            umap_marker_line_w = _c[0].slider("Marker edge width", 0.2, 4.0, step=0.1, key='umap_marker_line_w')
+            umap_marker_sizemin = _c[1].slider("Min marker size", 2, 20, key='umap_marker_sizemin')
+            umap_opacity = _c[2].slider("Opacity", 0.3, 1.0, step=0.05, key='umap_opacity')
             st.markdown("🔤 **Title & Camera**")
             _c = st.columns(4)
-            umap_title_size = _c[0].slider("Title size", 8, 32, 18, key='umap_title_size')
-            umap_cam_x = _c[1].slider("Camera X", 0.5, 3.0, 1.6, 0.1, key='umap_cam_x')
-            umap_cam_y = _c[2].slider("Camera Y", 0.5, 3.0, 1.6, 0.1, key='umap_cam_y')
-            umap_cam_z = _c[3].slider("Camera Z", 0.5, 3.0, 1.3, 0.1, key='umap_cam_z')
+            umap_title_size = _c[0].slider("Title size", 8, 32, key='umap_title_size')
+            umap_cam_x = _c[1].slider("Camera X", 0.5, 3.0, step=0.1, key='umap_cam_x')
+            umap_cam_y = _c[2].slider("Camera Y", 0.5, 3.0, step=0.1, key='umap_cam_y')
+            umap_cam_z = _c[3].slider("Camera Z", 0.5, 3.0, step=0.1, key='umap_cam_z')
 
-        if not HAS_UMAP or not HAS_SKLEARN:
-            st.warning("UMAP or scikit-learn missing. `pip install umap-learn scikit-learn` to enable.")
+        if not HAS_SKLEARN:
+            st.warning("scikit-learn missing. `pip install scikit-learn` to enable UMAP or the PCA fallback.")
         else:
+            if not HAS_UMAP:
+                st.info(UMAP_PROBLEM)
             fig_umap, err = draw_umap_3d(display_data, n_neighbors=umap_nn,
                                          min_dist=umap_md, metric=umap_met,
                                          marker_line_width=umap_marker_line_w,
@@ -2571,8 +2681,8 @@ if show_umap:
                                          camera_eye_y=umap_cam_y,
                                          camera_eye_z=umap_cam_z)
             if err:
-                st.error(err)
-            elif fig_umap:
+                st.info(err)
+            if fig_umap:
                 st.plotly_chart(fig_umap, width='stretch')
                 html_str = fig_umap.to_html(include_plotlyjs='cdn')
                 st.download_button("⬇️ Download UMAP HTML", html_str.encode('utf-8'),
@@ -2593,9 +2703,9 @@ if show_animation:
             st.markdown("🎬 **Animation**")
             _c = st.columns(3)
             anim_type = _c[0].selectbox("Mode", ["Model Sweep", "Consensus Buildup"], key='anim_type')
-            anim_speed = _c[1].slider("Frame duration (ms)", 400, 6000, 1000, 100, key='anim_speed')
-            anim_height = _c[2].slider("Chart height (px)", 350, 1000, 650, 25, key='anim_height')
-            anim_marker_line_w = st.slider("Marker edge width", 0.0, 4.0, 1.0, 0.1, key='anim_marker_line_w')
+            anim_speed = _c[1].slider("Frame duration (ms)", 400, 6000, step=100, key='anim_speed')
+            anim_height = _c[2].slider("Chart height (px)", 350, 1000, step=25, key='anim_height')
+            anim_marker_line_w = st.slider("Marker edge width", 0.0, 4.0, step=0.1, key='anim_marker_line_w')
 
         if not HAS_PLOTLY:
             st.warning("Plotly not installed. `pip install plotly` to enable.")
@@ -2671,7 +2781,7 @@ if show_validation:
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 9: LEGEND (v2.5.1 — reachable via the Chord tab's bottom button)
+# TAB 9: LEGEND (reachable via the Chord tab's bottom button)
 # ------------------------------------------------------------------
 if show_legend_panel:
     with tabs[t_idx]:
@@ -2709,20 +2819,20 @@ if show_legend_panel:
                             "disabled in the sidebar, it is re-enabled automatically.")
         _nav[1].markdown(
             "<div class='caption' style='margin-top:0.4rem;'>"
-            "<b>Round-trip navigation (v2.5.1):</b> returns you to the chord diagram "
+            "<b>Round-trip navigation:</b> returns you to the chord diagram "
             "with all customization settings preserved.</div>",
             unsafe_allow_html=True)
     t_idx += 1
 
 # ------------------------------------------------------------------
-# v2.5.1: CROSS-TAB NAVIGATION INJECTION (must run AFTER st.tabs above)
+# v2.5.2: CROSS-TAB NAVIGATION INJECTION (must run AFTER st.tabs above)
 # ------------------------------------------------------------------
 # Consume the one-shot jump flag set by the navigation button callbacks.
-# The zero-height iframe's script clicks the target tab button in the
-# parent document (same-origin). Flag is popped so it fires exactly once.
+# FIX: Streamlit >= 1.69 forbids height=0 → render_html_component clamps to
+# a 1-px (visually invisible) iframe; flag is popped so it fires exactly once.
 _jump_target = st.session_state.pop('tab_jump_target', None)
 if _jump_target:
-    st.iframe(build_tab_jump_html(_jump_target), height=0)
+    render_html_component(build_tab_jump_html(_jump_target), height_px=1)
 
 # ------------------------------------------------------------------
 # FINAL MEMORY CLEANUP
@@ -2736,28 +2846,32 @@ gc.collect()
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#666; font-size:0.88rem; padding:1rem 0; font-family:serif;">
-    <strong>v2.5.1 Upgrades:</strong>
-    ✅ <strong>Chord → Legend cross-tab link</strong>: bottom “📋 Open DOI Legend Panel →” button in the Unified Chord tab activates the 📋 Legend tab
-    (callback → session flag → post-tabs JS injection, with 100 ms retry loop) |
-    ✅ Destination tab <strong>auto-enabled</strong> if hidden in the sidebar (safe pre-instantiation callback write) |
-    ✅ Inline <strong>“DOI Legend — Quick View”</strong> expander at the Chord tab bottom — sandbox-proof fallback |
-    ✅ Round-trip <strong>“↩️ Back to Unified Chord”</strong> button in the Legend tab |
-    ✅ One-shot flag consumption (<code>session_state.pop</code>) — the jump fires exactly once per click<br><br>
+    <strong>v2.5.2 Error Fixes:</strong>
+    ✅ <strong>StreamlitInvalidHeightError resolved</strong> — <code>st.iframe(height=0)</code> is illegal on Streamlit ≥ 1.69
+    (height must be a positive integer, 'stretch', or 'content'); new <code>render_html_component()</code> clamps to ≥ 1 px
+    and falls back to <code>st.components.v1.html</code> on older builds |
+    ✅ <strong>UMAP AttributeError resolved</strong> — robust import shim detects the 'umap' vs 'umap-learn' package conflict,
+    attempts <code>umap.umap_</code> recovery, and otherwise renders a deterministic <strong>3D PCA fallback</strong>
+    (requirements.txt: keep <code>umap-learn</code>, remove <code>umap</code>) |
+    ✅ <strong>Session-State warning eliminated</strong> — all preset-seeded widgets omit explicit defaults/index;
+    seeded session state is the single source of truth |
+    ✅ UMAP cache guarded (never raises); feature builders use <code>.get()</code> guards for filtered-out model keys<br><br>
+    <strong>Carried over from v2.5.1:</strong>
+    ✅ Chord → Legend cross-tab link (bottom “📋 Open DOI Legend Panel →” button; callback → flag → post-tabs JS injection) |
+    ✅ Destination tab auto-enabled if hidden; inline “DOI Legend — Quick View” sandbox-proof fallback |
+    ✅ Round-trip “↩️ Back to Unified Chord” button; one-shot flag consumption<br><br>
     <strong>Carried over from v2.5.0:</strong>
-    ✅ Editable Chord Legend Texts — every entry (Models A–D, Consensus, Document/DOI) is a live text field with a color chip |
+    ✅ Editable Chord Legend Texts (Models A–D, Consensus, Document/DOI) with color chips |
     ✅ Editable Legend Title + Legend Title Font Size |
     ✅ Callback-safe “↩️ Reset legend text” / “⚡ Short model names” quick actions |
     ✅ Blank legend text falls back to its default label; <code>chord_leg_*</code> keys integrated into presets<br><br>
     <strong>Carried over from v2.4.2:</strong>
-    ✅ Fixed NameError: added missing <code>circ_show_legend</code> widget in Circos tab |
-    ✅ Migrated <code>use_container_width</code> → <code>width='stretch'</code> (deprecated after 2025-12-31) |
-    ✅ Migrated <code>st.components.v1.html</code> → <code>st.iframe</code> (deprecated after 2026-06-01) |
-    ✅ Model A (Falcon 10B) with 10k-character context limit |
+    ✅ <code>width='stretch'</code> migration | <code>st.iframe</code> migration |
+    ✅ Model A (Falcon 10B) 10k-character context limit |
     ✅ 4 Label Modes (radial / parallel / vertical / inclined) with <code>rotation_mode='anchor'</code> |
-    ✅ Chord Legend Toggles (per-model + consensus + DOI nodes, all default ON) |
+    ✅ Chord Legend Toggles (per-model + consensus + DOI nodes) |
     ✅ Chord & Circos Legend Position Control (7 positions) + ON/OFF Toggle |
-    ✅ Enhanced Circos Padding (label_padding + label_buffer prevents overlap) |
-    ✅ Circos Inner Numbers Removed | Circos Title includes all 4 LLMs with show/hide toggle |
+    ✅ Enhanced Circos Padding | Circos Inner Numbers Removed | Circos Title includes all 4 LLMs |
     ✅ 50+ Colormaps (turbo, jet, inferno, rainbow, plasma, magma, cividis, etc.)<br><br>
     <strong>Context Limit Note:</strong> Model A (Falcon 10B) results were obtained under a 10,000-character context limit;
     Models B, C, and D used 50,000 characters. Direct extraction count comparisons should account for this five-fold difference.<br><br>

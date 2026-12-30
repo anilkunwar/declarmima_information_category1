@@ -6,6 +6,7 @@ Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Cachin
 + 50+ Color Colormaps (Turbo/Jet/Inferno/Rainbow/etc.) · Interactive Category Toggling (Morphology Control)
 + v2.3: Fixed Chord & Circos spatial arrangement, label padding, and text orientation
 + v2.4: Configurable label modes (parallel/vertical/inclined/radial), Chord legend/model toggles, enhanced Circos padding
++ v2.4.1: Circos title updated to include all 4 LLMs, with show/hide toggle and editable text.
 """
 
 import streamlit as st
@@ -921,7 +922,6 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
         text_rot, ha, va, _, _ = compute_label_transform(ang['mid'], label_mode, is_paper=False)
 
         # FIX: Always use dark text color because labels are drawn on white background
-        # Old code: txt_color = get_contrast_text_color(fill)  <-- This caused white-on-white invisibility
         txt_color = label_color
         
         label = get_mat_label(mat)
@@ -1124,7 +1124,7 @@ def draw_heatmap(all_models_data, cmap_name='YlOrRd', vmin=0, vmax=3,
     return fig
 
 # ------------------------------------------------------------------
-# v2.4 CIRCOS — Enhanced Padding + Smart Label Rotation
+# v2.4 CIRCOS — Enhanced Padding + Smart Label Rotation + Multi-Model Title
 # ------------------------------------------------------------------
 def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
                       track_h=0.5, gap_deg=1.5, fs=9, show_labels=True,
@@ -1136,7 +1136,8 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
                       bar_edge_color='black', rim_edge_width=0.3,
                       rim_edge_color='black', rim_alpha=0.9,
                       label_color='#2c3e50', label_fontweight='bold',
-                      title_text='Falcon 10B — Circos Radial Histogram',
+                      show_title=True,
+                      title_text='Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
                       title_size=16, title_pad=20, title_color='#1a1a2e',
                       legend_title='Model Track', legend_title_fontsize=None):
     """
@@ -1146,6 +1147,7 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
     - Better gap distribution
     - Auto colormap fallback
     - REMOVED: inner bar count numbers
+    - UPDATED: Title includes all 4 LLMs and has a show/hide toggle.
     """
     figsize = (min(figsize[0], 24), min(figsize[1], 24))
 
@@ -1193,11 +1195,6 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
             ax.bar(ma, h, width=step * 0.85, bottom=bottom,
                    color=meta['color'], alpha=bar_alpha,
                    edgecolor=bar_edge_color, linewidth=bar_edge_width, zorder=3)
-            # REMOVED: count labels inside bars
-            # if cnt >= 2 and h > track_h * 0.35:
-            #     ax.text(ma, bottom + h / 2, str(cnt),
-            #             ha='center', va='center', fontsize=max(fs - 2, 7),
-            #             color='white', fontweight='bold', zorder=4)
 
         # Outer rim indicator
         rim_bottom = inner_r + n_tracks * track_h + 0.04
@@ -1238,8 +1235,10 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
     ax.set_yticks([])
     ax.set_xticks([])
     ax.spines['polar'].set_visible(False)
-    ax.set_title(title_text, fontsize=title_size, fontweight='bold',
-                 pad=title_pad, color=title_color)
+    
+    if show_title:
+        ax.set_title(title_text, fontsize=title_size, fontweight='bold',
+                     pad=title_pad, color=title_color)
 
     if show_legend:
         handles = [mpatches.Patch(facecolor=meta['color'], edgecolor=bar_edge_color, label=meta['short'])
@@ -1522,6 +1521,8 @@ PRESETS = {
         'circ_rot_mode': 'auto', 'circ_cmap': 'viridis',
         'circ_bar_alpha': 0.92, 'circ_bar_edge_w': 0.4,
         'circ_show_legend': True, 'circ_leg_pos': 'upper right',
+        'circ_show_title': True,
+        'circ_title_text': 'Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
 
         # UMAP
         'umap_nn': 5, 'umap_md': 0.3, 'umap_met': 'euclidean',
@@ -1566,6 +1567,8 @@ PRESETS = {
         'circ_inner_r': 1.0, 'circ_track_h': 0.4, 'circ_label_pad': 0.35,
         'circ_label_buf': 0.10, 'circ_bar_edge_w': 0.25,
         'circ_show_leg': True, 'circ_leg_pos': 'upper right',
+        'circ_show_title': True,
+        'circ_title_text': 'Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
 
         'umap_marker_line_w': 0.6, 'umap_marker_sizemin': 4, 'umap_opacity': 0.85,
         'umap_title_size': 11,
@@ -1603,6 +1606,8 @@ PRESETS = {
         'circ_fs': 13, 'circ_title_size': 22,
         'circ_track_h': 0.7, 'circ_label_pad': 0.50, 'circ_label_buf': 0.18,
         'circ_bar_edge_w': 0.5,
+        'circ_show_title': True,
+        'circ_title_text': 'Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
 
         'umap_marker_line_w': 1.5, 'umap_marker_sizemin': 8, 'umap_opacity': 0.95,
         'umap_title_size': 22,
@@ -1639,6 +1644,8 @@ PRESETS = {
         'circ_fs': 6, 'circ_title_size': 9,
         'circ_track_h': 0.35, 'circ_label_pad': 0.30, 'circ_label_buf': 0.08,
         'circ_bar_edge_w': 0.2, 'circ_show_leg': False,
+        'circ_show_title': True,
+        'circ_title_text': 'Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
 
         'umap_marker_line_w': 0.4, 'umap_marker_sizemin': 3, 'umap_opacity': 0.85,
         'umap_title_size': 10,
@@ -2225,12 +2232,12 @@ if show_heatmap:
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 5: CIRCOS (v2.4 — Enhanced Padding, Numbers Removed)
+# TAB 5: CIRCOS (v2.4 — Enhanced Padding, Numbers Removed, Multi-Model Title)
 # ------------------------------------------------------------------
 if show_circos:
     with tabs[t_idx]:
         st.markdown("### Circos-Style Radial Histogram")
-        st.markdown("<div class='caption'>v2.4: enhanced label padding + buffer prevents text-image overlap. Smart rotation keeps labels readable. Inner bar count numbers removed.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>v2.4: enhanced label padding + buffer prevents text-image overlap. Smart rotation keeps labels readable. Inner bar count numbers removed. Title includes all 4 LLMs with show/hide toggle.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize Circos", expanded=False):
             preset_row('circos', 'circos')
             st.markdown("📐 **Figure & Export**")
@@ -2239,12 +2246,13 @@ if show_circos:
             circ_h = _c[1].slider("Height (in)", 4, 24, 14, key='circ_h')
             circ_dpi = _c[2].slider("DPI", 100, 600, 300, 50, key='circ_dpi')
             circ_fmt = _c[3].selectbox("Format", ['PNG', 'PDF', 'SVG'], key='circ_fmt')
-            st.markdown("🔤 **Typography**")
+            st.markdown("🔤 **Typography & Title**")
             _c = st.columns(3)
             circ_fs = _c[0].slider("Label font size", 5, 24, 9, key='circ_fs')
             circ_title_size = _c[1].slider("Title size", 8, 32, 16, key='circ_title_size')
             circ_show_labels = _c[2].checkbox("Show labels", key='circ_show_labels')
-            circ_show_legend = st.checkbox("Show legend", key='circ_show_legend')
+            circ_show_title = st.checkbox("Show title", key='circ_show_title')
+            circ_title_text = st.text_input("Title text", key='circ_title_text')
             st.markdown("⭕ **Geometry**")
             _c = st.columns(4)
             circ_inner_r = _c[0].slider("Inner radius", 0.3, 4.0, 1.0, 0.05, key='circ_inner_r')
@@ -2273,6 +2281,8 @@ if show_circos:
             label_rotation_mode=circ_rot_mode,
             show_legend=circ_show_legend, legend_position=circ_leg_pos,
             bar_alpha=circ_bar_alpha, bar_edge_width=circ_bar_edge_w,
+            show_title=circ_show_title,
+            title_text=circ_title_text,
             title_size=circ_title_size,
         )
         render_matplotlib_figure(fig_circ, "circos_radial", circ_dpi, circ_fmt)
@@ -2466,6 +2476,7 @@ st.markdown("""
     ✅ Chord & Circos Legend Position Control (7 positions) + ON/OFF Toggle | 
     ✅ Enhanced Circos Padding (label_padding + label_buffer prevents overlap) | 
     ✅ Circos Inner Numbers Removed | 
+    ✅ Circos Title Updated to include all 4 LLMs with show/hide toggle |
     ✅ 50+ Colormaps (turbo, jet, inferno, rainbow, plasma, magma, cividis, etc.)<br><br>
     <strong>Context Limit Note:</strong> Model A (Falcon 10B) results were obtained under a 10,000-character context limit; 
     Models B, C, and D used 50,000 characters. Direct extraction count comparisons should account for this five-fold difference.<br><br>

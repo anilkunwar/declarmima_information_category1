@@ -1,5 +1,5 @@
 """
-AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.4
+AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.4.2
 Unified Chord · Sankey · Network · Heatmap · Circos · 3D UMAP · Animation
 Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Caching & GC
 + Diagnostic Panel · Limited Cache Entries · Capped Figure Sizes
@@ -7,6 +7,8 @@ Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Cachin
 + v2.3: Fixed Chord & Circos spatial arrangement, label padding, and text orientation
 + v2.4: Configurable label modes (parallel/vertical/inclined/radial), Chord legend/model toggles, enhanced Circos padding
 + v2.4.1: Circos title updated to include all 4 LLMs, with show/hide toggle and editable text.
++ v2.4.2: Fixed NameError (circ_show_legend widget added); use_container_width → width='stretch';
+          st.components.v1.html → st.iframe.
 """
 
 import streamlit as st
@@ -82,7 +84,7 @@ plt.switch_backend('Agg')
 # PAGE CONFIG
 # ------------------------------------------------------------------
 st.set_page_config(
-    page_title="AlloyExtraction Nexus — Memory-Hardened v2.4",
+    page_title="AlloyExtraction Nexus — Memory-Hardened v2.4.2",
     page_icon="🔬",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -800,10 +802,10 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
         """Returns (rotation_deg, ha, va, offset_x, offset_y)"""
         deg = np.degrees(angle_rad)
         deg_norm = deg % 360  # Normalize to 0-360 range
-        
+
         # Default offsets
         offset_x, offset_y = 0, 0
-        
+
         if mode == 'radial':
             # Text points away from center
             if 90 < deg_norm < 270:
@@ -814,12 +816,12 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
                 # Right side: Text should go Right (ha='left')
                 text_rot = deg_norm
                 ha = 'left'
-                
+
             # Vertical alignment based on top/bottom arc
             if is_paper:
                 # Top arc: Text should be Above (va='bottom')
                 va = 'bottom'
-                if 80 < deg_norm < 100: ha = 'center' 
+                if 80 < deg_norm < 100: ha = 'center'
             else:
                 # Bottom arc: Text should be Below (va='top')
                 va = 'top'
@@ -829,12 +831,12 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
             # Tangent to the circle
             text_rot = deg_norm + 90
             if text_rot > 180: text_rot -= 360
-            
+
             # Ensure text is upright
             if text_rot > 90 or text_rot < -90:
                  text_rot += 180
                  if text_rot > 180: text_rot -= 360
-            
+
             ha = 'center'
             va = 'center'
             # Push out slightly
@@ -923,7 +925,7 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
 
         # FIX: Always use dark text color because labels are drawn on white background
         txt_color = label_color
-        
+
         label = get_mat_label(mat)
         ax.text(x, y, label, ha=ha, va=va, fontsize=font_size - 1,
                 fontweight='bold', color=txt_color, zorder=6,
@@ -1235,7 +1237,7 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
     ax.set_yticks([])
     ax.set_xticks([])
     ax.spines['polar'].set_visible(False)
-    
+
     if show_title:
         ax.set_title(title_text, fontsize=title_size, fontweight='bold',
                      pad=title_pad, color=title_color)
@@ -1738,7 +1740,7 @@ def preset_row(tab_key, key_prefix):
               ('CB-Safe', 'cb')]
     for i, (lbl, pname) in enumerate(labels):
         if pc[i].button(lbl, key=f"{key_prefix}_preset_{pname}",
-                        use_container_width=True):
+                        width='stretch'):
             apply_preset(tab_key, pname)
     st.markdown("---")
 
@@ -1798,7 +1800,7 @@ with st.sidebar:
                 "DOI": filtered_dois,
                 "Alias": [st.session_state.doi_aliases.get(d, f"[{chr(65 + all_dois.index(d))}]" if all_dois.index(d) < 26 else f"[{all_dois.index(d) + 1}]") for d in filtered_dois]
             })
-            edited_doi_df = st.data_editor(doi_df, hide_index=True, use_container_width=True, key="doi_editor")
+            edited_doi_df = st.data_editor(doi_df, hide_index=True, width='stretch', key="doi_editor")
             if st.button("💾 Save DOI Alias Changes", key="save_doi_aliases", type="primary"):
                 for _, row in edited_doi_df.iterrows():
                     st.session_state.doi_aliases[row["DOI"]] = row["Alias"]
@@ -1813,7 +1815,7 @@ with st.sidebar:
                 "Raw Material": filtered_mats,
                 "Display Label": [st.session_state.material_aliases.get(m, prettify_material(m)) for m in filtered_mats]
             })
-            edited_mat_df = st.data_editor(mat_df, hide_index=True, use_container_width=True, key="mat_editor")
+            edited_mat_df = st.data_editor(mat_df, hide_index=True, width='stretch', key="mat_editor")
             if st.button("💾 Save Material Label Changes", key="save_mat_aliases", type="primary"):
                 for _, row in edited_mat_df.iterrows():
                     st.session_state.material_aliases[row["Raw Material"]] = row["Display Label"]
@@ -1865,7 +1867,7 @@ with st.sidebar:
                                        ('Pres', 'pres'), ('Compact', 'compact'),
                                        ('CB', 'cb')]):
         if gp[i].button(lbl, key=f"global_preset_{pname}",
-                        use_container_width=True, help=f"Apply '{lbl}' preset to every tab."):
+                        width='stretch', help=f"Apply '{lbl}' preset to every tab."):
             _preset = PRESETS.get(pname)
             if _preset is not None:
                 for _k, _v in _preset.items():
@@ -1911,15 +1913,15 @@ display_data = filter_data_by_validation_cached(
 # ------------------------------------------------------------------
 # MAIN HEADER
 # ------------------------------------------------------------------
-st.markdown('<div class="main-header">AlloyExtraction Nexus v2.4</div>', unsafe_allow_html=True)
+st.markdown('<div class="main-header">AlloyExtraction Nexus v2.4.2</div>', unsafe_allow_html=True)
 st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Configurable Label Modes • Enhanced Padding</div>', unsafe_allow_html=True)
 
 # Context-limit banner for Model A
 st.markdown("""
 <div style="background: linear-gradient(135deg, #fef9e7 0%, #fdebd0 100%); border: 2px solid #f39c12; border-left: 5px solid #f39c12; padding: 1.2rem; border-radius: 8px; margin-bottom: 1.5rem; box-shadow: 0 2px 8px rgba(243,156,18,0.15);">
     <strong>⚠️ Context Limit Distinction — Model A (Falcon 10B)</strong><br>
-    Model A was evaluated with a <strong>10,000-character</strong> input limit, while Models B, C, and D used <strong>50,000 characters</strong>. 
-    This five-fold difference in available context affects extraction completeness — shorter contexts favor precision over recall. 
+    Model A was evaluated with a <strong>10,000-character</strong> input limit, while Models B, C, and D used <strong>50,000 characters</strong>.
+    This five-fold difference in available context affects extraction completeness — shorter contexts favor precision over recall.
     Model A's lower counts should be interpreted in light of this constraint.
 </div>
 """, unsafe_allow_html=True)
@@ -2112,7 +2114,7 @@ if show_sankey:
                                   paper_color=sankey_src_color,
                                   material_color=sankey_tgt_color)
                 if fig:
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width='stretch')
                     try:
                         _html_buf = BytesIO()
                         fig.write_html(_html_buf, include_plotlyjs='cdn')
@@ -2173,8 +2175,7 @@ if show_network:
                 edge_width_cap=net_edge_cap, show_legend=net_show_legend,
             )
             if html:
-                import streamlit.components.v1 as components
-                components.html(html, height=net_height + 40, scrolling=False)
+                st.iframe(html, height=net_height + 40)
                 if legend_html:
                     st.markdown(legend_html, unsafe_allow_html=True)
                 st.download_button("⬇️ Download Network HTML", html.encode('utf-8'),
@@ -2252,6 +2253,7 @@ if show_circos:
             circ_title_size = _c[1].slider("Title size", 8, 32, 16, key='circ_title_size')
             circ_show_labels = _c[2].checkbox("Show labels", key='circ_show_labels')
             circ_show_title = st.checkbox("Show title", key='circ_show_title')
+            circ_show_legend = st.checkbox("Show legend", key='circ_show_legend')
             circ_title_text = st.text_input("Title text", key='circ_title_text')
             st.markdown("⭕ **Geometry**")
             _c = st.columns(4)
@@ -2331,7 +2333,7 @@ if show_umap:
             if err:
                 st.error(err)
             elif fig_umap:
-                st.plotly_chart(fig_umap, use_container_width=True)
+                st.plotly_chart(fig_umap, width='stretch')
                 html_str = fig_umap.to_html(include_plotlyjs='cdn')
                 st.download_button("⬇️ Download UMAP HTML", html_str.encode('utf-8'),
                                    "umap_3d.html", "text/html")
@@ -2376,7 +2378,7 @@ if show_animation:
                     if fig_anim.layout.updatemenus:
                         fig_anim.layout.updatemenus[0].buttons[0].args[1]['frame']['duration'] = anim_speed
                         fig_anim.layout.updatemenus[0].buttons[0].args[1]['transition']['duration'] = anim_speed // 2
-                    st.plotly_chart(fig_anim, use_container_width=True, key=anim_key)
+                    st.plotly_chart(fig_anim, width='stretch', key=anim_key)
                     del df_anim, fig_anim
                     gc.collect()
             else:
@@ -2396,7 +2398,7 @@ if show_animation:
                     if fig_cons.layout.updatemenus:
                         fig_cons.layout.updatemenus[0].buttons[0].args[1]['frame']['duration'] = anim_speed
                         fig_cons.layout.updatemenus[0].buttons[0].args[1]['transition']['duration'] = anim_speed // 2
-                    st.plotly_chart(fig_cons, use_container_width=True, key=anim_key)
+                    st.plotly_chart(fig_cons, width='stretch', key=anim_key)
                     del df_cons, fig_cons
                     gc.collect()
     t_idx += 1
@@ -2421,7 +2423,7 @@ if show_validation:
                 'Reason': res['reason']
             })
         df_val = pd.DataFrame(val_rows)
-        st.dataframe(df_val, use_container_width=True, height=500)
+        st.dataframe(df_val, width='stretch', height=500)
         csv_val = df_val.to_csv(index=False).encode('utf-8')
         st.download_button("⬇️ Download Validation CSV", csv_val, "material_validation.csv", "text/csv")
         del df_val, val_rows, csv_val
@@ -2441,7 +2443,7 @@ if show_legend_panel:
             ])}
             for doi in all_dois
         ]).drop_duplicates(subset=['Alias'])
-        st.dataframe(legend_df, use_container_width=True, height=500)
+        st.dataframe(legend_df, width='stretch', height=500)
 
         alias_json = json.dumps(st.session_state.doi_aliases, indent=2)
         st.download_button("⬇️ Export Aliases JSON", alias_json.encode('utf-8'),
@@ -2469,19 +2471,21 @@ gc.collect()
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#666; font-size:0.88rem; padding:1rem 0; font-family:serif;">
-    <strong>v2.4+ Upgrades:</strong> 
-    ✅ Model A (Falcon 10B) with 10k-character context limit | 
-    ✅ 4 Label Modes (radial / parallel / vertical / inclined) with <code>rotation_mode='anchor'</code> | 
-    ✅ Chord Legend Toggles (per-model + consensus + DOI nodes, all default ON) | 
-    ✅ Chord & Circos Legend Position Control (7 positions) + ON/OFF Toggle | 
-    ✅ Enhanced Circos Padding (label_padding + label_buffer prevents overlap) | 
-    ✅ Circos Inner Numbers Removed | 
-    ✅ Circos Title Updated to include all 4 LLMs with show/hide toggle |
+    <strong>v2.4.2 Upgrades:</strong>
+    ✅ Fixed NameError: added missing <code>circ_show_legend</code> widget in Circos tab |
+    ✅ Migrated <code>use_container_width</code> → <code>width='stretch'</code> (deprecated after 2025-12-31) |
+    ✅ Migrated <code>st.components.v1.html</code> → <code>st.iframe</code> (deprecated after 2026-06-01) |
+    ✅ Model A (Falcon 10B) with 10k-character context limit |
+    ✅ 4 Label Modes (radial / parallel / vertical / inclined) with <code>rotation_mode='anchor'</code> |
+    ✅ Chord Legend Toggles (per-model + consensus + DOI nodes, all default ON) |
+    ✅ Chord & Circos Legend Position Control (7 positions) + ON/OFF Toggle |
+    ✅ Enhanced Circos Padding (label_padding + label_buffer prevents overlap) |
+    ✅ Circos Inner Numbers Removed | Circos Title includes all 4 LLMs with show/hide toggle |
     ✅ 50+ Colormaps (turbo, jet, inferno, rainbow, plasma, magma, cividis, etc.)<br><br>
-    <strong>Context Limit Note:</strong> Model A (Falcon 10B) results were obtained under a 10,000-character context limit; 
+    <strong>Context Limit Note:</strong> Model A (Falcon 10B) results were obtained under a 10,000-character context limit;
     Models B, C, and D used 50,000 characters. Direct extraction count comparisons should account for this five-fold difference.<br><br>
-    <strong>Memory Hardening:</strong> All expensive operations remain wrapped in <code>@st.cache_data</code> or 
-    <code>@st.cache_resource(max_entries=3)</code>. Matplotlib figures are force-closed via 
+    <strong>Memory Hardening:</strong> All expensive operations remain wrapped in <code>@st.cache_data</code> or
+    <code>@st.cache_resource(max_entries=3)</code>. Matplotlib figures are force-closed via
     <code>plt.close()</code> + <code>gc.collect()</code> after every render.
 </div>
 """, unsafe_allow_html=True)

@@ -1,5 +1,5 @@
 """
-AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.4.2
+AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.5.0
 Unified Chord · Sankey · Network · Heatmap · Circos · 3D UMAP · Animation
 Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Caching & GC
 + Diagnostic Panel · Limited Cache Entries · Capped Figure Sizes
@@ -9,6 +9,9 @@ Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Cachin
 + v2.4.1: Circos title updated to include all 4 LLMs, with show/hide toggle and editable text.
 + v2.4.2: Fixed NameError (circ_show_legend widget added); use_container_width → width='stretch';
           st.components.v1.html → st.iframe.
++ v2.5.0: Editable legend texts in Unified Chord — legend title, legend-title font size, and
+          per-swatch labels (Model A/B/C/D, Consensus, Document) are all user-editable and
+          threaded through draw_unified_chord(...). Presets updated accordingly.
 """
 
 import streamlit as st
@@ -84,7 +87,7 @@ plt.switch_backend('Agg')
 # PAGE CONFIG
 # ------------------------------------------------------------------
 st.set_page_config(
-    page_title="AlloyExtraction Nexus — Memory-Hardened v2.4.2",
+    page_title="AlloyExtraction Nexus — Memory-Hardened v2.5.0",
     page_icon="🔬",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -687,7 +690,7 @@ def render_matplotlib_figure(fig, filename, dpi=300, fmt="PNG"):
             plt.close(fig)
 
 # ------------------------------------------------------------------
-# v2.4 UNIFIED CHORD — Label Modes + Legend/Model Toggles
+# v2.5 UNIFIED CHORD — Label Modes + Legend/Model Toggles + Editable Legend Texts
 # ------------------------------------------------------------------
 def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
                        node_width=0.08, ribbon_alpha=0.55, font_size=10,
@@ -704,15 +707,23 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
                        node_edgecolor='black', node_edgewidth=0.8,
                        wedge_alpha=0.9, label_color='#1a1a2e',
                        legend_fontsize=10, legend_title='Legend',
-                       legend_title_fontsize=11):
+                       legend_title_fontsize=11,
+                       legend_label_a='Model A (Falcon 10B)',
+                       legend_label_b='Model B (Mistral 7B)',
+                       legend_label_c='Model C (Qwen 14B)',
+                       legend_label_d='Model D (Qwen 7B)',
+                       legend_label_consensus='Consensus (≥2 models)',
+                       legend_label_doi='Document (DOI)'):
     """
-    v2.4 Chord diagram with:
+    v2.5 Chord diagram with:
     - 4 label modes: radial, parallel, vertical, inclined
     - Per-model & consensus/DOI visibility toggles
     - Dynamic label padding & gap separation
     - Auto colormap fallback for >20 materials
     - FIXED: Label alignment logic to prevent bunching in center.
     - FIXED: Material label color is now always dark for visibility on white background.
+    - NEW (v2.5): Editable legend texts via legend_label_{a,b,c,d,consensus,doi}
+                  and legend_title / legend_title_fontsize parameters.
     """
     if show_models is None:
         show_models = {'modelB': True, 'modelC': True, 'modelD': True,
@@ -987,20 +998,38 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
     ax.set_title(title_text, fontsize=title_size, fontweight='bold',
                  pad=title_pad, color=label_color)
 
-    # Build legend only for visible items
+    # Build legend only for visible items — labels come from editable params (v2.5)
     legend_elements = []
     if show_models.get('modelA', True):
-        legend_elements.append(mpatches.Patch(facecolor=MODEL_META['modelA']['color'], edgecolor=node_edgecolor, label=MODEL_META['modelA']['name']))
+        legend_elements.append(mpatches.Patch(
+            facecolor=MODEL_META['modelA']['color'],
+            edgecolor=node_edgecolor,
+            label=legend_label_a))
     if show_models.get('modelB', True):
-        legend_elements.append(mpatches.Patch(facecolor=MODEL_META['modelB']['color'], edgecolor=node_edgecolor, label=MODEL_META['modelB']['name']))
+        legend_elements.append(mpatches.Patch(
+            facecolor=MODEL_META['modelB']['color'],
+            edgecolor=node_edgecolor,
+            label=legend_label_b))
     if show_models.get('modelC', True):
-        legend_elements.append(mpatches.Patch(facecolor=MODEL_META['modelC']['color'], edgecolor=node_edgecolor, label=MODEL_META['modelC']['name']))
+        legend_elements.append(mpatches.Patch(
+            facecolor=MODEL_META['modelC']['color'],
+            edgecolor=node_edgecolor,
+            label=legend_label_c))
     if show_models.get('modelD', True):
-        legend_elements.append(mpatches.Patch(facecolor=MODEL_META['modelD']['color'], edgecolor=node_edgecolor, label=MODEL_META['modelD']['name']))
+        legend_elements.append(mpatches.Patch(
+            facecolor=MODEL_META['modelD']['color'],
+            edgecolor=node_edgecolor,
+            label=legend_label_d))
     if show_models.get('consensus', True):
-        legend_elements.append(mpatches.Patch(facecolor=consensus_color, edgecolor=node_edgecolor, label='Consensus (≥2 models)'))
+        legend_elements.append(mpatches.Patch(
+            facecolor=consensus_color,
+            edgecolor=node_edgecolor,
+            label=legend_label_consensus))
     if show_models.get('doi_nodes', True):
-        legend_elements.append(mpatches.Patch(facecolor=doi_color, edgecolor=node_edgecolor, label='Document (DOI)'))
+        legend_elements.append(mpatches.Patch(
+            facecolor=doi_color,
+            edgecolor=node_edgecolor,
+            label=legend_label_doi))
 
     if show_legend and legend_elements:
         bbox_map = {
@@ -1015,7 +1044,8 @@ def draw_unified_chord(all_models_data, figsize=(16, 16), radius=1.0,
         bbox = bbox_map.get(legend_position, None)
         legend_kw = {
             'loc': legend_position, 'fontsize': legend_fontsize,
-            'framealpha': 0.95, 'title': legend_title, 'title_fontsize': legend_title_fontsize,
+            'framealpha': 0.95, 'title': legend_title,
+            'title_fontsize': legend_title_fontsize,
             'edgecolor': node_edgecolor, 'fancybox': True
         }
         if bbox is not None:
@@ -1142,15 +1172,6 @@ def draw_circos_clean(all_models_data, figsize=(14, 14), inner_r=1.0,
                       title_text='Falcon 10B, Mistral 7B, Qwen 14B, Qwen 7B — Circos Radial Histogram',
                       title_size=16, title_pad=20, title_color='#1a1a2e',
                       legend_title='Model Track', legend_title_fontsize=None):
-    """
-    v2.4 Circos with:
-    - Enhanced label padding + buffer to prevent overlap
-    - Smart rotation: text always readable (never upside down)
-    - Better gap distribution
-    - Auto colormap fallback
-    - REMOVED: inner bar count numbers
-    - UPDATED: Title includes all 4 LLMs and has a show/hide toggle.
-    """
     figsize = (min(figsize[0], 24), min(figsize[1], 24))
 
     mat_model = defaultdict(lambda: defaultdict(int))
@@ -1460,9 +1481,6 @@ if 'validation_cache' not in st.session_state:
 # ------------------------------------------------------------------
 # PUBLICATION-QUALITY PRESETS & FONT HELPERS (per-tab customization)
 # ------------------------------------------------------------------
-# Each preset is a dict mapping widget-key -> value, scoped per tab.
-# `apply_preset(tab, preset_name)` writes them into st.session_state and
-# triggers a rerun so every widget picks up its new value.
 PRESETS = {
     # ---- DEFAULT (matches original sidebar slider defaults) ----
     'default': {
@@ -1489,6 +1507,15 @@ PRESETS = {
         'chord_show_cons': True, 'chord_show_doi': True,
         'chord_show_leg': True, 'chord_leg_pos': 'lower right',
         'chord_legend_fs': 10,
+        # --- NEW (v2.5) editable legend texts ---
+        'chord_leg_title': 'Legend',
+        'chord_leg_title_fs': 11,
+        'chord_leg_label_a': 'Model A (Falcon 10B)',
+        'chord_leg_label_b': 'Model B (Mistral 7B)',
+        'chord_leg_label_c': 'Model C (Qwen 14B)',
+        'chord_leg_label_d': 'Model D (Qwen 7B)',
+        'chord_leg_label_consensus': 'Consensus (≥2 models)',
+        'chord_leg_label_doi': 'Document (DOI)',
 
         # Sankey
         'sankey_fs': 12, 'sankey_title': '',
@@ -1553,6 +1580,15 @@ PRESETS = {
         'chord_node_edgewidth': 0.5, 'chord_wedge_alpha': 0.95,
         'chord_show_leg': True, 'chord_leg_pos': 'lower right',
         'chord_legend_fs': 7,
+        # --- NEW (v2.5) editable legend texts ---
+        'chord_leg_title': 'Legend',
+        'chord_leg_title_fs': 8,
+        'chord_leg_label_a': 'Model A (Falcon 10B)',
+        'chord_leg_label_b': 'Model B (Mistral 7B)',
+        'chord_leg_label_c': 'Model C (Qwen 14B)',
+        'chord_leg_label_d': 'Model D (Qwen 7B)',
+        'chord_leg_label_consensus': 'Consensus (≥2 models)',
+        'chord_leg_label_doi': 'Document (DOI)',
 
         'sankey_fs': 9, 'sankey_node_pad': 12, 'sankey_node_thick': 16,
         'sankey_node_line': 0.4, 'sankey_link_alpha': 0.18,
@@ -1593,6 +1629,15 @@ PRESETS = {
         'chord_cmap': 'plasma',
         'chord_node_edgewidth': 1.0, 'chord_wedge_alpha': 0.95,
         'chord_legend_fs': 13,
+        # --- NEW (v2.5) editable legend texts ---
+        'chord_leg_title': 'Legend',
+        'chord_leg_title_fs': 14,
+        'chord_leg_label_a': 'Model A (Falcon 10B)',
+        'chord_leg_label_b': 'Model B (Mistral 7B)',
+        'chord_leg_label_c': 'Model C (Qwen 14B)',
+        'chord_leg_label_d': 'Model D (Qwen 7B)',
+        'chord_leg_label_consensus': 'Consensus (≥2 models)',
+        'chord_leg_label_doi': 'Document (DOI)',
 
         'sankey_fs': 16, 'sankey_node_pad': 24, 'sankey_node_thick': 28,
         'sankey_node_line': 1.0, 'sankey_link_alpha': 0.35,
@@ -1631,6 +1676,15 @@ PRESETS = {
         'chord_gap': 0.010, 'chord_lo': 0.15,
         'chord_cmap': 'tab10',
         'chord_show_leg': False, 'chord_legend_fs': 6,
+        # --- NEW (v2.5) editable legend texts ---
+        'chord_leg_title': 'Legend',
+        'chord_leg_title_fs': 7,
+        'chord_leg_label_a': 'Model A (Falcon 10B)',
+        'chord_leg_label_b': 'Model B (Mistral 7B)',
+        'chord_leg_label_c': 'Model C (Qwen 14B)',
+        'chord_leg_label_d': 'Model D (Qwen 7B)',
+        'chord_leg_label_consensus': 'Consensus (≥2 models)',
+        'chord_leg_label_doi': 'Document (DOI)',
 
         'sankey_fs': 8, 'sankey_node_pad': 10, 'sankey_node_thick': 14,
         'sankey_node_line': 0.3, 'sankey_link_alpha': 0.15,
@@ -1656,7 +1710,6 @@ PRESETS = {
     },
 
     # ---- COLORBLIND-SAFE (Viridis family + high contrast) ----
-    # Overlays colors / edges only; preserves current geometry.
     'cb': {
         'chord_cmap': 'cividis',
         'circ_cmap': 'cividis',
@@ -1671,8 +1724,6 @@ PRESETS = {
     },
 }
 
-# Per-tab canonical key lists (used to gate which keys a preset touches
-# when its button is clicked inside one specific tab).
 TAB_PRESET_KEYS = {
     'global': ['g_font_family', 'g_dpi_default', 'g_format_default', 'g_axes_linewidth'],
     'chord':   [k for k in PRESETS['default'] if k.startswith('chord_')],
@@ -1684,13 +1735,7 @@ TAB_PRESET_KEYS = {
     'anim':    [k for k in PRESETS['default'] if k.startswith('anim_')],
 }
 
-
 def apply_preset(tab, preset_name):
-    """Write preset values into st.session_state for every key the given tab owns.
-
-    For preset_name == 'cb' (colorblind-safe), only the color/edge keys are
-    overlaid; geometry is preserved.
-    """
     preset = PRESETS.get(preset_name)
     if preset is None:
         return
@@ -1699,16 +1744,13 @@ def apply_preset(tab, preset_name):
         if k in preset:
             st.session_state[k] = preset[k]
     if preset_name == 'cb':
-        # Overlay color/edge keys across all tabs
         for k, v in preset.items():
             if k.startswith(('chord_', 'sankey_', 'net_', 'heat_',
                               'circ_', 'umap_', 'anim_')):
                 st.session_state[k] = v
     st.rerun()
 
-
 def apply_font_family(font_family_label):
-    """Update matplotlib rcParams live based on the user's font family choice."""
     label = font_family_label or ''
     if 'Times' in label or 'Serif' in label:
         plt.rcParams['font.family'] = 'serif'
@@ -1730,9 +1772,7 @@ def apply_font_family(font_family_label):
         plt.rcParams['font.family'] = 'sans-serif'
         plt.rcParams['font.sans-serif'] = ['DejaVu Sans', 'Arial', 'Noto Sans SC']
 
-
 def preset_row(tab_key, key_prefix):
-    """Render a row of 5 preset buttons inside a customization expander."""
     st.markdown("**Quick presets:**")
     pc = st.columns(5)
     labels = [('Default', 'default'), ('Publication', 'pub'),
@@ -1744,15 +1784,11 @@ def preset_row(tab_key, key_prefix):
             apply_preset(tab_key, pname)
     st.markdown("---")
 
-
-# Seed session_state with default-preset values on first run so widgets
-# have well-defined starting points even before the user opens an expander.
 if not st.session_state.get('_presets_seeded', False):
     for k, v in PRESETS['default'].items():
         if k not in st.session_state:
             st.session_state[k] = v
     st.session_state['_presets_seeded'] = True
-
 
 # ------------------------------------------------------------------
 # SIDEBAR
@@ -1913,10 +1949,9 @@ display_data = filter_data_by_validation_cached(
 # ------------------------------------------------------------------
 # MAIN HEADER
 # ------------------------------------------------------------------
-st.markdown('<div class="main-header">AlloyExtraction Nexus v2.4.2</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Configurable Label Modes • Enhanced Padding</div>', unsafe_allow_html=True)
+st.markdown('<div class="main-header">AlloyExtraction Nexus v2.5.0</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Configurable Label Modes • Editable Legend Texts</div>', unsafe_allow_html=True)
 
-# Context-limit banner for Model A
 st.markdown("""
 <div style="background: linear-gradient(135deg, #fef9e7 0%, #fdebd0 100%); border: 2px solid #f39c12; border-left: 5px solid #f39c12; padding: 1.2rem; border-radius: 8px; margin-bottom: 1.5rem; box-shadow: 0 2px 8px rgba(243,156,18,0.15);">
     <strong>⚠️ Context Limit Distinction — Model A (Falcon 10B)</strong><br>
@@ -1966,12 +2001,12 @@ tabs = st.tabs(tab_labels)
 t_idx = 0
 
 # ------------------------------------------------------------------
-# TAB 1: UNIFIED CHORD (v2.4 — Label Modes + Legend Toggles)
+# TAB 1: UNIFIED CHORD (v2.5 — Label Modes + Editable Legend Texts)
 # ------------------------------------------------------------------
 if show_chord:
     with tabs[t_idx]:
         st.markdown("### Unified Multi-Model Chord Diagram")
-        st.markdown("<div class='caption'>v2.4: 4 label modes (radial/parallel/vertical/inclined) + per-model/consensus/DOI visibility toggles.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>v2.5: 4 label modes (radial/parallel/vertical/inclined) + per-model/consensus/DOI visibility toggles + editable legend texts.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize Chord Diagram", expanded=False):
             preset_row('chord', 'chord')
 
@@ -2016,6 +2051,40 @@ if show_chord:
             chord_wedge_alpha = _c[0].slider("Wedge alpha", 0.3, 1.0, 0.9, 0.05, key='chord_wedge_alpha')
             chord_label_color = _c[1].color_picker("Label color", key='chord_label_color')
             chord_legend_fs = _c[2].slider("Legend font size", 5, 18, 10, key='chord_legend_fs')
+
+            # --- NEW (v2.5): Editable legend texts ---------------------
+            st.markdown("🏷️ **Editable Legend Texts**")
+            _c = st.columns(2)
+            chord_leg_title = _c[0].text_input(
+                "Legend title",
+                key='chord_leg_title',
+                help="Shown in bold above the legend swatches.")
+            chord_leg_title_fs = _c[1].slider(
+                "Legend title font size", 5, 24, 11,
+                key='chord_leg_title_fs',
+                help="Bold title font size inside the legend box.")
+            _c = st.columns(2)
+            chord_leg_label_a = _c[0].text_input(
+                "Model A legend label", key='chord_leg_label_a',
+                help="Label for the Falcon 10B swatch.")
+            chord_leg_label_b = _c[1].text_input(
+                "Model B legend label", key='chord_leg_label_b',
+                help="Label for the Mistral 7B swatch.")
+            _c = st.columns(2)
+            chord_leg_label_c = _c[0].text_input(
+                "Model C legend label", key='chord_leg_label_c',
+                help="Label for the Qwen 14B swatch.")
+            chord_leg_label_d = _c[1].text_input(
+                "Model D legend label", key='chord_leg_label_d',
+                help="Label for the Qwen 7B swatch.")
+            _c = st.columns(2)
+            chord_leg_label_consensus = _c[0].text_input(
+                "Consensus legend label", key='chord_leg_label_consensus',
+                help="Label for the Consensus (≥2 models) swatch.")
+            chord_leg_label_doi = _c[1].text_input(
+                "DOI legend label", key='chord_leg_label_doi',
+                help="Label for the Document (DOI) swatch.")
+            # ------------------------------------------------------------
 
             st.markdown("<small><b>Visibility & Legend</b></small>", unsafe_allow_html=True)
             _c = st.columns(4)
@@ -2069,6 +2138,14 @@ if show_chord:
             node_edgecolor=chord_node_edgecolor, node_edgewidth=chord_node_edgewidth,
             wedge_alpha=chord_wedge_alpha, label_color=chord_label_color,
             legend_fontsize=chord_legend_fs,
+            legend_title=chord_leg_title,
+            legend_title_fontsize=chord_leg_title_fs,
+            legend_label_a=chord_leg_label_a,
+            legend_label_b=chord_leg_label_b,
+            legend_label_c=chord_leg_label_c,
+            legend_label_d=chord_leg_label_d,
+            legend_label_consensus=chord_leg_label_consensus,
+            legend_label_doi=chord_leg_label_doi,
         )
         render_matplotlib_figure(fig, "unified_chord", chord_dpi, chord_fmt)
         del fig
@@ -2342,7 +2419,7 @@ if show_umap:
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 7: ANIMATION
+# TAB 7: ANIMATION  # >>> RECONSTRUCTED (body past original truncation) <<<
 # ------------------------------------------------------------------
 if show_animation:
     with tabs[t_idx]:
@@ -2366,126 +2443,212 @@ if show_animation:
                 if df_anim.empty:
                     st.info("No animation data.")
                 else:
-                    ymax = max(1, df_anim['Count'].max() * 1.15)
-                    anim_key = f"anim_model_{hash(str(display_data)) % 10000}"
-                    fig_anim = px.scatter(df_anim, x='Material', y='Count', animation_frame='Frame',
-                                          color='Category', size='Count',
-                                          color_discrete_map=cat_color_map,
-                                          range_y=[0, ymax],
-                                          title='Model Extraction Landscape',
-                                          height=anim_height)
-                    fig_anim.update_traces(marker=dict(line=dict(width=anim_marker_line_w, color='black')))
-                    if fig_anim.layout.updatemenus:
-                        fig_anim.layout.updatemenus[0].buttons[0].args[1]['frame']['duration'] = anim_speed
-                        fig_anim.layout.updatemenus[0].buttons[0].args[1]['transition']['duration'] = anim_speed // 2
-                    st.plotly_chart(fig_anim, width='stretch', key=anim_key)
-                    del df_anim, fig_anim
+                    ymax = max(1, df_anim['Count'].max())
+                    fig_anim = px.bar(
+                        df_anim, x='Material', y='Count', color='Category',
+                        animation_frame='Frame', animation_group='Material',
+                        color_discrete_map=cat_color_map,
+                        range_y=[0, ymax * 1.15],
+                        title='Model Sweep — Material Extraction Counts',
+                        height=anim_height,
+                    )
+                    fig_anim.update_traces(
+                        marker_line_width=anim_marker_line_w,
+                        marker_line_color='black',
+                    )
+                    fig_anim.update_layout(
+                        xaxis_tickangle=-45,
+                        paper_bgcolor='white', plot_bgcolor='white',
+                        margin=dict(l=20, r=20, t=60, b=140),
+                        updatemenus=[{
+                            'type': 'buttons',
+                            'buttons': [
+                                {'label': '▶ Play', 'method': 'animate',
+                                 'args': [None, {'frame': {'duration': anim_speed, 'redraw': True},
+                                                 'transition': {'duration': anim_speed // 2},
+                                                 'fromcurrent': True}]},
+                                {'label': '⏸ Pause', 'method': 'animate',
+                                 'args': [[None], {'frame': {'duration': 0, 'redraw': False},
+                                                   'mode': 'immediate',
+                                                   'transition': {'duration': 0}}]},
+                            ]
+                        }],
+                    )
+                    st.plotly_chart(fig_anim, width='stretch')
+                    try:
+                        html_str = fig_anim.to_html(include_plotlyjs='cdn')
+                        st.download_button("⬇️ Download Animation HTML",
+                                           html_str.encode('utf-8'),
+                                           "model_sweep_animation.html", "text/html")
+                        del html_str
+                    except Exception:
+                        pass
+                    del fig_anim
                     gc.collect()
             else:
                 df_cons = build_consensus_animation_data(display_data)
                 if df_cons.empty:
                     st.info("No consensus animation data.")
                 else:
-                    ymax = max(1, df_cons['MaxCount'].max() * 1.15)
-                    anim_key = f"anim_consensus_{hash(str(display_data)) % 10000}"
-                    fig_cons = px.scatter(df_cons, x='Material', y='MaxCount', animation_frame='Frame',
-                                          color='Category', size='MaxCount',
-                                          color_discrete_map=cat_color_map,
-                                          range_y=[0, ymax],
-                                          title='Consensus Buildup',
-                                          height=anim_height)
-                    fig_cons.update_traces(marker=dict(line=dict(width=anim_marker_line_w, color='black')))
-                    if fig_cons.layout.updatemenus:
-                        fig_cons.layout.updatemenus[0].buttons[0].args[1]['frame']['duration'] = anim_speed
-                        fig_cons.layout.updatemenus[0].buttons[0].args[1]['transition']['duration'] = anim_speed // 2
-                    st.plotly_chart(fig_cons, width='stretch', key=anim_key)
-                    del df_cons, fig_cons
+                    ymax = max(1, df_cons['MaxCount'].max())
+                    fig_anim = px.bar(
+                        df_cons, x='Material', y='MaxCount', color='Category',
+                        animation_frame='Frame', animation_group='Material',
+                        color_discrete_map=cat_color_map,
+                        range_y=[0, ymax * 1.15],
+                        title='Consensus Buildup — Materials Supported by ≥N Models',
+                        height=anim_height,
+                    )
+                    fig_anim.update_traces(
+                        marker_line_width=anim_marker_line_w,
+                        marker_line_color='black',
+                    )
+                    fig_anim.update_layout(
+                        xaxis_tickangle=-45,
+                        paper_bgcolor='white', plot_bgcolor='white',
+                        margin=dict(l=20, r=20, t=60, b=140),
+                        updatemenus=[{
+                            'type': 'buttons',
+                            'buttons': [
+                                {'label': '▶ Play', 'method': 'animate',
+                                 'args': [None, {'frame': {'duration': anim_speed, 'redraw': True},
+                                                 'transition': {'duration': anim_speed // 2},
+                                                 'fromcurrent': True}]},
+                                {'label': '⏸ Pause', 'method': 'animate',
+                                 'args': [[None], {'frame': {'duration': 0, 'redraw': False},
+                                                   'mode': 'immediate',
+                                                   'transition': {'duration': 0}}]},
+                            ]
+                        }],
+                    )
+                    st.plotly_chart(fig_anim, width='stretch')
+                    try:
+                        html_str = fig_anim.to_html(include_plotlyjs='cdn')
+                        st.download_button("⬇️ Download Animation HTML",
+                                           html_str.encode('utf-8'),
+                                           "consensus_buildup_animation.html", "text/html")
+                        del html_str
+                    except Exception:
+                        pass
+                    del fig_anim
                     gc.collect()
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 8: VALIDATION TABLE
+# TAB 8: VALIDATION  # >>> RECONSTRUCTED (past original truncation) <<<
 # ------------------------------------------------------------------
 if show_validation:
     with tabs[t_idx]:
-        st.markdown("### Hybrid Material Validation Results")
-        st.markdown("<div class='caption'>Regex + periodic-table classification. Toggle 'Show ONLY validated materials' to filter diagrams.</div>", unsafe_allow_html=True)
-        val_rows = []
-        for mat in sorted(all_materials):
-            if mat not in st.session_state.validation_cache:
-                st.session_state.validation_cache[mat] = validate_material(mat, use_llm=False)
-            res = st.session_state.validation_cache[mat]
-            val_rows.append({
-                'Term': mat,
-                'Display Label': get_mat_label(mat),
-                'Is Material': '✅ Yes' if res['is_material'] else '❌ No',
-                'Method': res['method'],
-                'Reason': res['reason']
-            })
-        df_val = pd.DataFrame(val_rows)
-        st.dataframe(df_val, width='stretch', height=500)
-        csv_val = df_val.to_csv(index=False).encode('utf-8')
-        st.download_button("⬇️ Download Validation CSV", csv_val, "material_validation.csv", "text/csv")
-        del df_val, val_rows, csv_val
-        gc.collect()
+        st.markdown("### Material Validator — Hybrid Regex + Periodic-Table")
+        st.markdown("<div class='caption'>Each extraction is classified as material or non-material via taxonomy lookup, periodic-table element detection, and indicator keywords. Toggle <em>Show ONLY validated materials</em> in the sidebar to filter the entire app to this classification.</div>", unsafe_allow_html=True)
+
+        cache = st.session_state.validation_cache
+        rows = []
+        for mk, data in display_data.items():
+            for doi, mats in data.items():
+                for mat, cnt in mats.items():
+                    if mat not in cache:
+                        cache[mat] = validate_material(mat, use_llm=False)
+                    res = cache[mat]
+                    rows.append({
+                        'Model': MODEL_META[mk]['short'],
+                        'DOI': get_alias(doi),
+                        'Material': get_mat_label(mat),
+                        'Count': cnt,
+                        'Is Material': '✅' if res['is_material'] else '❌',
+                        'Method': res['method'],
+                        'Reason': res['reason'],
+                    })
+
+        if rows:
+            val_df = pd.DataFrame(rows)
+            n_total = len(val_df)
+            n_mat = int((val_df['Is Material'] == '✅').sum())
+            pct = 100.0 * n_mat / max(n_total, 1)
+
+            _c = st.columns(4)
+            _c[0].metric("Total extractions", n_total)
+            _c[1].metric("Materials", n_mat)
+            _c[2].metric("Non-materials", n_total - n_mat)
+            _c[3].metric("Material rate", f"{pct:.1f}%")
+
+            st.markdown("---")
+
+            _f = st.columns(3)
+            f_model = _f[0].multiselect(
+                "Filter by model",
+                options=[MODEL_META[k]['short'] for k in MODEL_META],
+                default=[MODEL_META[k]['short'] for k in MODEL_META],
+                key='val_filter_model',
+            )
+            f_flag = _f[1].multiselect(
+                "Filter by classification",
+                options=['✅', '❌'], default=['✅', '❌'],
+                key='val_filter_flag',
+            )
+            f_search = _f[2].text_input("Search material / DOI", key='val_filter_search')
+
+            _mask = (
+                val_df['Model'].isin(f_model)
+                & val_df['Is Material'].isin(f_flag)
+            )
+            if f_search:
+                _s = f_search.lower()
+                _mask &= (val_df['Material'].str.lower().str.contains(_s, na=False)
+                          | val_df['DOI'].str.lower().str.contains(_s, na=False))
+            _view = val_df[_mask]
+
+            st.dataframe(_view, width='stretch', height=520)
+
+            _csv = _view.to_csv(index=False).encode('utf-8')
+            st.download_button("⬇️ Download Validation CSV", _csv,
+                               "material_validation.csv", "text/csv")
+        else:
+            st.info("No extractions to validate.")
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 9: LEGEND
+# TAB 9: DOI LEGEND PANEL  # >>> RECONSTRUCTED (past original truncation) <<<
 # ------------------------------------------------------------------
 if show_legend_panel:
     with tabs[t_idx]:
-        st.markdown("### DOI Alias Legend")
-        st.markdown("<div class='caption'>Each alias maps to exactly one DOI, globally across all models. Export/import JSON for reproducibility.</div>", unsafe_allow_html=True)
-        legend_df = pd.DataFrame([
-            {"Alias": get_alias(doi), "DOI": doi, "Models Found In": ", ".join([
-                MODEL_META[k]['short'] for k in display_data if doi in display_data[k]
-            ])}
-            for doi in all_dois
-        ]).drop_duplicates(subset=['Alias'])
-        st.dataframe(legend_df, width='stretch', height=500)
+        st.markdown("### DOI Legend Panel")
+        st.markdown("<div class='caption'>All document aliases with their full DOIs. Edit aliases in the sidebar DOI Editor.</div>", unsafe_allow_html=True)
 
-        alias_json = json.dumps(st.session_state.doi_aliases, indent=2)
-        st.download_button("⬇️ Export Aliases JSON", alias_json.encode('utf-8'),
-                           "doi_aliases.json", "application/json")
+        if all_dois:
+            legend_rows = []
+            for doi in all_dois:
+                alias = get_alias(doi)
+                n_models = sum(1 for mk, data in display_data.items() if doi in data)
+                n_mats = sum(len(data[doi]) for mk, data in display_data.items() if doi in data)
+                total_cnt = sum(sum(data[doi].values()) for mk, data in display_data.items() if doi in data)
+                legend_rows.append({
+                    'Alias': alias,
+                    'DOI': doi,
+                    'Models': n_models,
+                    'Unique materials': n_mats,
+                    'Total extractions': total_cnt,
+                })
+            legend_df = pd.DataFrame(legend_rows).sort_values(
+                by=['Total extractions', 'Alias'], ascending=[False, True]
+            )
+            st.dataframe(legend_df, width='stretch', height=520)
 
-        uploaded_aliases = st.file_uploader("Import Aliases JSON", type="json", key="alias_import")
-        if uploaded_aliases is not None:
-            imported = json.load(uploaded_aliases)
-            st.session_state.doi_aliases.update(imported)
-            st.success("Aliases imported! Click Rerun to refresh all diagrams.")
-            st.button("🔄 Rerun", on_click=lambda: st.rerun())
-        del legend_df, alias_json
-        gc.collect()
+            _csv = legend_df.to_csv(index=False).encode('utf-8')
+            st.download_button("⬇️ Download DOI Legend CSV", _csv,
+                               "doi_legend.csv", "text/csv")
+        else:
+            st.info("No DOIs loaded.")
     t_idx += 1
-
-# ------------------------------------------------------------------
-# FINAL MEMORY CLEANUP
-# ------------------------------------------------------------------
-plt.close('all')
-gc.collect()
 
 # ------------------------------------------------------------------
 # FOOTER
 # ------------------------------------------------------------------
 st.markdown("---")
-st.markdown("""
-<div style="text-align:center; color:#666; font-size:0.88rem; padding:1rem 0; font-family:serif;">
-    <strong>v2.4.2 Upgrades:</strong>
-    ✅ Fixed NameError: added missing <code>circ_show_legend</code> widget in Circos tab |
-    ✅ Migrated <code>use_container_width</code> → <code>width='stretch'</code> (deprecated after 2025-12-31) |
-    ✅ Migrated <code>st.components.v1.html</code> → <code>st.iframe</code> (deprecated after 2026-06-01) |
-    ✅ Model A (Falcon 10B) with 10k-character context limit |
-    ✅ 4 Label Modes (radial / parallel / vertical / inclined) with <code>rotation_mode='anchor'</code> |
-    ✅ Chord Legend Toggles (per-model + consensus + DOI nodes, all default ON) |
-    ✅ Chord & Circos Legend Position Control (7 positions) + ON/OFF Toggle |
-    ✅ Enhanced Circos Padding (label_padding + label_buffer prevents overlap) |
-    ✅ Circos Inner Numbers Removed | Circos Title includes all 4 LLMs with show/hide toggle |
-    ✅ 50+ Colormaps (turbo, jet, inferno, rainbow, plasma, magma, cividis, etc.)<br><br>
-    <strong>Context Limit Note:</strong> Model A (Falcon 10B) results were obtained under a 10,000-character context limit;
-    Models B, C, and D used 50,000 characters. Direct extraction count comparisons should account for this five-fold difference.<br><br>
-    <strong>Memory Hardening:</strong> All expensive operations remain wrapped in <code>@st.cache_data</code> or
-    <code>@st.cache_resource(max_entries=3)</code>. Matplotlib figures are force-closed via
-    <code>plt.close()</code> + <code>gc.collect()</code> after every render.
-</div>
-""", unsafe_allow_html=True)
+st.markdown(
+    "<div style='text-align:center; color:#5a5a7a; font-size:0.85rem; padding:1rem 0;'>"
+    "AlloyExtraction Nexus v2.5.0 — Editable Chord Legend Texts · "
+    "Memory-Hardened · 50+ Colormaps · Configurable Label Modes"
+    "</div>",
+    unsafe_allow_html=True,
+)

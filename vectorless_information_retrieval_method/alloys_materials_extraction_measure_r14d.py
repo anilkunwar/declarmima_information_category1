@@ -1,5 +1,5 @@
 """
-AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.5.0
+AlloyExtraction Nexus — Memory-Hardened, Publication-Grade Cross-Model Visualization v2.5.1
 Unified Chord · Sankey · Network · Heatmap · Circos · 3D UMAP · Animation
 Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Caching & GC
 + Diagnostic Panel · Limited Cache Entries · Capped Figure Sizes
@@ -13,6 +13,10 @@ Hybrid Material Validator · Editable Aliases (Data Editor) · Aggressive Cachin
           editable legend title + legend title font size, color-chip guided editor,
           callback-safe "Reset legend text" / "Short model names" quick actions,
           blank text falls back to default labels; new keys integrated into preset system.
++ v2.5.1: CROSS-TAB NAVIGATION — bottom button in the Unified Chord tab jumps to the
+          📋 Legend (DOI Legend Panel) tab via callback → session flag → post-tabs JS injection;
+          auto-enables the Legend panel if hidden; inline "DOI Legend Quick View" expander
+          as a sandbox-proof fallback; round-trip "Back to Unified Chord" button in Legend tab.
 """
 
 import streamlit as st
@@ -88,7 +92,7 @@ plt.switch_backend('Agg')
 # PAGE CONFIG
 # ------------------------------------------------------------------
 st.set_page_config(
-    page_title="AlloyExtraction Nexus — Memory-Hardened v2.5.0",
+    page_title="AlloyExtraction Nexus — Memory-Hardened v2.5.1",
     page_icon="🔬",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -1816,6 +1820,71 @@ def chord_legend_short_names():
     st.session_state['chord_leg_label_doi'] = 'DOI'
 
 
+# ------------------------------------------------------------------
+# v2.5.1: CROSS-TAB NAVIGATION — Chord ⇄ DOI Legend Panel (Legend tab)
+# ------------------------------------------------------------------
+# Streamlit's st.tabs has no Python API to activate a tab. Pattern used here:
+#   1. Bottom button (on_click callback) sets st.session_state['tab_jump_target']
+#      and force-enables the destination tab's sidebar toggle (safe: callbacks
+#      run BEFORE widgets are instantiated on the rerun).
+#   2. AFTER st.tabs(...) has rendered all tab containers, a zero-height iframe
+#      injects JS into the same-origin parent document, finds the tab button
+#      whose text contains the target label, and .click()s it (with retries).
+#   3. The flag is consumed (popped) so the injection fires exactly once.
+# Fallback: an inline "DOI Legend Quick View" expander at the bottom of the
+# Chord tab works even on deployments that sandbox component iframes.
+TAB_JUMP_TARGETS = {'legend': 'Legend', 'chord': 'Unified Chord'}
+
+def build_tab_jump_html(target_label: str) -> str:
+    """Return a <script> payload that activates the st.tabs tab whose label
+    contains `target_label`. Retries every 100 ms for up to 6 s to tolerate
+    React render latency; silently no-ops if the parent doc is unreachable."""
+    payload = json.dumps(target_label)
+    js = r"""
+<script>
+(function () {
+    var TARGET = __TARGET__;
+    var MAX_TRIES = 60;
+    var INTERVAL_MS = 100;
+    var tries = 0;
+    function parentDoc() {
+        try { if (window.parent && window.parent.document) { return window.parent.document; } } catch (e) {}
+        try { if (window.top && window.top.document) { return window.top.document; } } catch (e) {}
+        return document;
+    }
+    function attempt() {
+        tries += 1;
+        var doc = parentDoc();
+        var tabs = doc.querySelectorAll('button[role="tab"], [data-baseweb="tab"]');
+        for (var i = 0; i < tabs.length; i++) {
+            var txt = (tabs[i].textContent || '').replace(/\s+/g, ' ').trim();
+            if (txt.indexOf(TARGET) !== -1) {
+                tabs[i].click();
+                try { tabs[i].scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+                clearInterval(timer);
+                return;
+            }
+        }
+        if (tries >= MAX_TRIES) { clearInterval(timer); }
+    }
+    var timer = setInterval(attempt, INTERVAL_MS);
+    attempt();
+})();
+</script>
+"""
+    return js.replace('__TARGET__', payload)
+
+def jump_to_legend_tab():
+    """on_click: request activation of the 📋 Legend tab; auto-enable its panel."""
+    st.session_state['tab_jump_target'] = TAB_JUMP_TARGETS['legend']
+    st.session_state['show_legend_panel_toggle'] = True
+
+def jump_to_chord_tab():
+    """on_click: request activation of the 🔵 Unified Chord tab; auto-enable it."""
+    st.session_state['tab_jump_target'] = TAB_JUMP_TARGETS['chord']
+    st.session_state['show_chord_toggle'] = True
+
+
 # Seed session_state with default-preset values on first run so widgets
 # have well-defined starting points even before the user opens an expander.
 if not st.session_state.get('_presets_seeded', False):
@@ -1895,7 +1964,9 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("## ⚙️ Diagram Toggles")
-    show_chord = st.checkbox("Unified Chord", value=True)
+    # v2.5.1: chord & legend-panel toggles are now KEYED so the cross-tab
+    # navigation callbacks can force-enable the destination tab safely.
+    show_chord = st.checkbox("Unified Chord", value=True, key='show_chord_toggle')
     show_sankey = st.checkbox("Sankey Flow", value=True)
     show_network = st.checkbox("Network Graph", value=HAS_PYVIS)
     show_heatmap = st.checkbox("Agreement Heatmap", value=True)
@@ -1903,7 +1974,7 @@ with st.sidebar:
     show_umap = st.checkbox("3D UMAP", value=HAS_UMAP)
     show_animation = st.checkbox("Animated Transitions", value=HAS_PLOTLY)
     show_validation = st.checkbox("Validation Table", value=True)
-    show_legend_panel = st.checkbox("DOI Legend Panel", value=True)
+    show_legend_panel = st.checkbox("DOI Legend Panel", value=True, key='show_legend_panel_toggle')
 
     st.markdown("---")
     st.markdown("## 🎨 Global Typography")
@@ -1984,8 +2055,8 @@ display_data = filter_data_by_validation_cached(
 # ------------------------------------------------------------------
 # MAIN HEADER
 # ------------------------------------------------------------------
-st.markdown('<div class="main-header">AlloyExtraction Nexus v2.5.0</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Configurable Label Modes • Editable Chord Legend Texts</div>', unsafe_allow_html=True)
+st.markdown('<div class="main-header">AlloyExtraction Nexus v2.5.1</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">Memory-Hardened • 50+ Colormaps • Editable Chord Legend Texts • Chord ⇄ DOI Legend Cross-Tab Navigation</div>', unsafe_allow_html=True)
 
 # Context-limit banner for Model A
 st.markdown("""
@@ -2037,12 +2108,12 @@ tabs = st.tabs(tab_labels)
 t_idx = 0
 
 # ------------------------------------------------------------------
-# TAB 1: UNIFIED CHORD (v2.5.0 — Label Modes + Legend Toggles + EDITABLE LEGEND TEXTS)
+# TAB 1: UNIFIED CHORD (v2.5.1 — Label Modes + Editable Legend + Legend-Tab Link)
 # ------------------------------------------------------------------
 if show_chord:
     with tabs[t_idx]:
         st.markdown("### Unified Multi-Model Chord Diagram")
-        st.markdown("<div class='caption'>v2.5.0: 4 label modes (radial/parallel/vertical/inclined) + per-model/consensus/DOI visibility toggles + fully editable legend texts (every entry, legend title &amp; title size).</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>v2.5.1: 4 label modes + per-model/consensus/DOI toggles + fully editable legend texts + bottom button linking to the 📋 DOI Legend Panel tab.</div>", unsafe_allow_html=True)
         with st.expander("🎨 Customize Chord Diagram", expanded=False):
             preset_row('chord', 'chord')
 
@@ -2211,6 +2282,37 @@ if show_chord:
         render_matplotlib_figure(fig, "unified_chord", chord_dpi, chord_fmt)
         del fig
         gc.collect()
+
+        # ----------------------------------------------------------
+        # v2.5.1: BOTTOM NAVIGATION — link to the 📋 DOI Legend Panel tab
+        # ----------------------------------------------------------
+        st.markdown("---")
+        with st.expander("📋 DOI Legend — Quick View (inline, no tab switch)", expanded=False):
+            st.markdown("<div class='caption'>Same alias table as the 📋 Legend tab, rendered inline for convenience. "
+                        "This view always works, even if your deployment sandboxes navigation scripts.</div>",
+                        unsafe_allow_html=True)
+            _qv_rows = [
+                {"Alias": get_alias(doi), "DOI": doi,
+                 "Models Found In": ", ".join([MODEL_META[k]['short'] for k in display_data if doi in display_data[k]])}
+                for doi in all_dois
+            ]
+            _qv_df = pd.DataFrame(_qv_rows).drop_duplicates(subset=['Alias'])
+            st.dataframe(_qv_df, width='stretch', height=300)
+            del _qv_rows, _qv_df
+            gc.collect()
+
+        _nav = st.columns([2, 3])
+        _nav[0].button("📋 Open DOI Legend Panel →", key='chord_open_legend_btn',
+                       on_click=jump_to_legend_tab, type='primary', width='stretch',
+                       help="Jump to the 📋 Legend tab. If the DOI Legend Panel is disabled "
+                            "in the sidebar, it is re-enabled automatically.")
+        _nav[1].markdown(
+            "<div class='caption' style='margin-top:0.4rem;'>"
+            "<b>Cross-tab navigation (v2.5.1):</b> this button switches the app to the "
+            "<b>📋 Legend</b> tab (full DOI alias table + JSON export/import). "
+            "If your deployment sandboxes component iframes and the jump does not fire, "
+            "use the inline <b>Quick View</b> expander above instead.</div>",
+            unsafe_allow_html=True)
     t_idx += 1
 
 # ------------------------------------------------------------------
@@ -2569,12 +2671,12 @@ if show_validation:
     t_idx += 1
 
 # ------------------------------------------------------------------
-# TAB 9: LEGEND
+# TAB 9: LEGEND (v2.5.1 — reachable via the Chord tab's bottom button)
 # ------------------------------------------------------------------
 if show_legend_panel:
     with tabs[t_idx]:
         st.markdown("### DOI Alias Legend")
-        st.markdown("<div class='caption'>Each alias maps to exactly one DOI, globally across all models. Export/import JSON for reproducibility.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='caption'>Each alias maps to exactly one DOI, globally across all models. Export/import JSON for reproducibility. Reachable from the 🔵 Unified Chord tab via its bottom “📋 Open DOI Legend Panel →” button.</div>", unsafe_allow_html=True)
         legend_df = pd.DataFrame([
             {"Alias": get_alias(doi), "DOI": doi, "Models Found In": ", ".join([
                 MODEL_META[k]['short'] for k in display_data if doi in display_data[k]
@@ -2595,7 +2697,32 @@ if show_legend_panel:
             st.button("🔄 Rerun", on_click=lambda: st.rerun())
         del legend_df, alias_json
         gc.collect()
+
+        # ----------------------------------------------------------
+        # v2.5.1: ROUND-TRIP NAVIGATION — back to the Unified Chord tab
+        # ----------------------------------------------------------
+        st.markdown("---")
+        _nav = st.columns([2, 3])
+        _nav[0].button("↩️ Back to Unified Chord", key='legend_back_chord_btn',
+                       on_click=jump_to_chord_tab, width='stretch',
+                       help="Return to the 🔵 Unified Chord tab. If the Chord diagram is "
+                            "disabled in the sidebar, it is re-enabled automatically.")
+        _nav[1].markdown(
+            "<div class='caption' style='margin-top:0.4rem;'>"
+            "<b>Round-trip navigation (v2.5.1):</b> returns you to the chord diagram "
+            "with all customization settings preserved.</div>",
+            unsafe_allow_html=True)
     t_idx += 1
+
+# ------------------------------------------------------------------
+# v2.5.1: CROSS-TAB NAVIGATION INJECTION (must run AFTER st.tabs above)
+# ------------------------------------------------------------------
+# Consume the one-shot jump flag set by the navigation button callbacks.
+# The zero-height iframe's script clicks the target tab button in the
+# parent document (same-origin). Flag is popped so it fires exactly once.
+_jump_target = st.session_state.pop('tab_jump_target', None)
+if _jump_target:
+    st.iframe(build_tab_jump_html(_jump_target), height=0)
 
 # ------------------------------------------------------------------
 # FINAL MEMORY CLEANUP
@@ -2609,12 +2736,18 @@ gc.collect()
 st.markdown("---")
 st.markdown("""
 <div style="text-align:center; color:#666; font-size:0.88rem; padding:1rem 0; font-family:serif;">
-    <strong>v2.5.0 Upgrades:</strong>
-    ✅ <strong>Editable Chord Legend Texts</strong> — every entry (Models A–D, Consensus, Document/DOI) is a live text field with a color chip |
-    ✅ Editable <strong>Legend Title</strong> + <strong>Legend Title Font Size</strong> (previously hard-wired) |
-    ✅ Callback-safe quick actions: <code>↩️ Reset legend text</code> and <code>⚡ Short model names</code> (on_click callbacks — no post-instantiation session-state writes) |
-    ✅ Blank legend text safely falls back to its default label (no empty legend rows) |
-    ✅ New <code>chord_leg_*</code> keys auto-integrated into the per-tab & global preset system<br><br>
+    <strong>v2.5.1 Upgrades:</strong>
+    ✅ <strong>Chord → Legend cross-tab link</strong>: bottom “📋 Open DOI Legend Panel →” button in the Unified Chord tab activates the 📋 Legend tab
+    (callback → session flag → post-tabs JS injection, with 100 ms retry loop) |
+    ✅ Destination tab <strong>auto-enabled</strong> if hidden in the sidebar (safe pre-instantiation callback write) |
+    ✅ Inline <strong>“DOI Legend — Quick View”</strong> expander at the Chord tab bottom — sandbox-proof fallback |
+    ✅ Round-trip <strong>“↩️ Back to Unified Chord”</strong> button in the Legend tab |
+    ✅ One-shot flag consumption (<code>session_state.pop</code>) — the jump fires exactly once per click<br><br>
+    <strong>Carried over from v2.5.0:</strong>
+    ✅ Editable Chord Legend Texts — every entry (Models A–D, Consensus, Document/DOI) is a live text field with a color chip |
+    ✅ Editable Legend Title + Legend Title Font Size |
+    ✅ Callback-safe “↩️ Reset legend text” / “⚡ Short model names” quick actions |
+    ✅ Blank legend text falls back to its default label; <code>chord_leg_*</code> keys integrated into presets<br><br>
     <strong>Carried over from v2.4.2:</strong>
     ✅ Fixed NameError: added missing <code>circ_show_legend</code> widget in Circos tab |
     ✅ Migrated <code>use_container_width</code> → <code>width='stretch'</code> (deprecated after 2025-12-31) |

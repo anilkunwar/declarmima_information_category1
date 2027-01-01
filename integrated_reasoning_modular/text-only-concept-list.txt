@@ -1,0 +1,103 @@
+absorptivity
+additive manufacturing
+balling
+bayesian calibration
+bessel beam
+cold cracking
+conduction mode
+conduction-mode
+defect evolution
+delamination
+digital
+twin
+digital twin
+digital-twin
+distortion
+flat-top beam
+gas porosity
+gaussian
+beam
+gaussian beam
+gibbs
+free energy
+gibbs free
+energy
+gibbs free energy
+gibbs free-energy
+gibbs-free energy
+high
+entropy alloy
+high entropy alloy
+high-entropy alloy
+high-entropy-alloy
+hot cracking
+interfacial
+energy
+interfacial energy
+interlayer reheating
+intermetallic
+compound
+intermetallic compound
+keyhole
+keyhole depth
+keyhole instability
+keyhole mode
+keyhole porosity
+lack of fusion
+lack-of-fusion
+laser
+laser powder bed fusion
+machine learning
+marangoni convection
+marangoni-convection
+melt pool
+melt pool area
+melt pool depth
+melt pool geometry
+melt-pool depth
+melt-pool geometry
+meltpool
+area
+meltpool
+depth
+meltpool
+geometry
+meltpool area
+meltpool depth
+meltpool geometry
+microstructure
+multicomponent alloy
+order parameter
+phase
+field
+phase field
+phase transformation
+phase-field
+physics-informed
+plastic strain
+porosity
+recoil pressure
+reflectivity
+reproducibility
+ring
+beam
+ring beam
+robustness
+selective laser melting
+sensitivity
+analysis
+sensitivity analysis
+spatter
+stress relaxation
+substrate preheat
+substrate preheating
+surface roughness
+surrogate model
+thermal
+conductivity
+thermal conductivity
+thermal distribution
+thermal strain
+thermal-conductivity
+uncertainty
+warpage
